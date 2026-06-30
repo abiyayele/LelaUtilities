@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 
 interface Reading {
   id: string;
@@ -17,16 +18,65 @@ interface Round {
   readings: Reading[];
 }
 
-function copyToClipboard(text: string) {
-  navigator.clipboard.writeText(text);
-}
-
 function tokenLink(token: string) {
   return `${window.location.origin}/read/${token}`;
 }
 
-export default function RoundsList({ rounds }: { rounds: Round[] }) {
+export default function RoundsList({
+  rounds: initialRounds,
+  propertyId,
+}: {
+  rounds: Round[];
+  propertyId: string;
+}) {
+  const [rounds, setRounds] = useState<Round[]>(initialRounds);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+
+  // Real-time: subscribe to any reading status change for this property's rounds
+  useEffect(() => {
+    const supabase = createClient();
+
+    const roundIds = initialRounds.map((r) => r.id);
+    if (roundIds.length === 0) return;
+
+    const channel = supabase
+      .channel(`readings-${propertyId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "readings",
+          filter: `round_id=in.(${roundIds.join(",")})`,
+        },
+        (payload) => {
+          const updated = payload.new as {
+            id: string;
+            round_id: string;
+            status: string;
+            value: number | null;
+            submitted_at: string | null;
+          };
+
+          setRounds((prev) =>
+            prev.map((round) => {
+              if (round.id !== updated.round_id) return round;
+              return {
+                ...round,
+                readings: round.readings.map((r) =>
+                  r.id === updated.id ? { ...r, status: updated.status } : r
+                ),
+              };
+            })
+          );
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [initialRounds, propertyId]);
 
   if (rounds.length === 0) {
     return (
@@ -37,7 +87,7 @@ export default function RoundsList({ rounds }: { rounds: Round[] }) {
   }
 
   function handleCopy(token: string) {
-    copyToClipboard(tokenLink(token));
+    navigator.clipboard.writeText(tokenLink(token));
     setCopiedToken(token);
     setTimeout(() => setCopiedToken(null), 2000);
   }
@@ -86,12 +136,15 @@ export default function RoundsList({ rounds }: { rounds: Round[] }) {
                 const expired =
                   new Date(r.token_expires_at) < new Date() &&
                   r.status !== "submitted";
-                const link = tokenLink(r.token);
 
                 return (
                   <div
                     key={r.id}
-                    className="flex items-center gap-3 text-sm border border-gray-100 rounded-lg px-3 py-2"
+                    className={`flex items-center gap-3 text-sm border rounded-lg px-3 py-2 transition-colors ${
+                      r.status === "submitted"
+                        ? "border-green-200 bg-green-50"
+                        : "border-gray-100"
+                    }`}
                   >
                     <span
                       className={`inline-block rounded px-2 py-0.5 uppercase text-xs font-medium ${
@@ -103,7 +156,7 @@ export default function RoundsList({ rounds }: { rounds: Round[] }) {
                       }`}
                     >
                       {r.status === "submitted"
-                        ? "✓"
+                        ? "✓ done"
                         : expired
                         ? "expired"
                         : r.meters?.type ?? "—"}
@@ -113,7 +166,7 @@ export default function RoundsList({ rounds }: { rounds: Round[] }) {
                       {r.meters?.meter_number ?? r.id}
                     </span>
 
-                    {r.status !== "submitted" && (
+                    {r.status !== "submitted" && !expired && (
                       <button
                         onClick={() => handleCopy(r.token)}
                         title="Copy reader link"

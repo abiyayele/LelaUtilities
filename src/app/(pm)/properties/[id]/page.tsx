@@ -139,7 +139,7 @@ export default async function PropertyPage({
           </h2>
           <StartRoundButton propertyId={id} />
         </div>
-        <RoundsList rounds={rounds ?? []} />
+        <RoundsList rounds={rounds ?? []} propertyId={id} />
       </section>
     </div>
   );
