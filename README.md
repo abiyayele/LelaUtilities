@@ -108,7 +108,7 @@ Run the dev server:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3200](http://localhost:3200). (Port 3200 is fixed in `package.json` since 3000 is commonly occupied by other local projects/containers on this machine.)
 
 ### Scripts
 
