@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function ReadingList({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const list = tokenPattern.test(token) ? db().prepare(`
-    SELECT l.id,r.due FROM reading_lists l JOIN rounds r ON r.id=l.round_id WHERE l.token=?
+    SELECT l.id,r.due FROM reading_lists l JOIN rounds r ON r.id=l.round_id WHERE l.token=? AND NOT EXISTS (SELECT 1 FROM removed_rounds x WHERE x.round_id=r.id)
   `).get(token) as { id: number; due: string } | undefined : undefined;
   const active = list && list.due >= today();
   const rows = active ? db().prepare(`

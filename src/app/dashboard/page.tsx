@@ -24,7 +24,7 @@ const formatTime = new Intl.DateTimeFormat("de-DE", {
 const dateLabel = (date: string) => date.split("-").reverse().join(".");
 
 export default async function Dashboard({ searchParams }: {
-  searchParams: Promise<{ round?: string; qr?: string; imported?: string; history?: string; property?: string; search?: string; state?: string; page?: string; meterAdded?: string }>;
+  searchParams: Promise<{ round?: string; qr?: string; imported?: string; history?: string; property?: string; search?: string; state?: string; page?: string; meterAdded?: string; roundChange?: string }>;
 }) {
   const staff = await staffSession();
   if (!staff) redirect("/login");
@@ -47,8 +47,13 @@ export default async function Dashboard({ searchParams }: {
            COUNT(CASE WHEN q.id IS NOT NULL AND q.submitted_at IS NULL AND q.revoked=0 AND r.due<? THEN 1 END) AS overdue,
            COUNT(CASE WHEN q.submitted_at IS NULL AND q.revoked=1 THEN 1 END) AS revoked
     FROM rounds r LEFT JOIN requests q ON q.round_id=r.id
+    WHERE r.id NOT IN (SELECT round_id FROM removed_rounds)
     GROUP BY r.id ORDER BY r.id DESC
   `).all(day, day) as RoundSummary[];
+  const removedRounds = isAdmin ? database.prepare(`
+    SELECT r.id,r.title,r.due,r.property_number,x.removed_at
+    FROM removed_rounds x JOIN rounds r ON r.id=x.round_id ORDER BY x.removed_at DESC,r.id DESC
+  `).all() as (Round & { removed_at: string })[] : [];
   const round = rounds.find((entry) => entry.id === Number(query.round));
   const rows = round ? requests(round.id) : [];
   const cards = query.qr && round ? await Promise.all(rows.filter((row) => status(row) === "Offen").map(async (row) => {
@@ -103,7 +108,7 @@ export default async function Dashboard({ searchParams }: {
   const recent = database.prepare(`
     SELECT q.id, q.round_id, q.submitted_at, q.value, q.problem, m.number, m.type, m.property_name
     FROM requests q JOIN meters m ON q.meter_id=m.id
-    WHERE q.submitted_at IS NOT NULL ORDER BY q.submitted_at DESC, q.id DESC LIMIT 5
+    WHERE q.submitted_at IS NOT NULL AND q.round_id NOT IN (SELECT round_id FROM removed_rounds) ORDER BY q.submitted_at DESC, q.id DESC LIMIT 5
   `).all() as RecentReading[];
   const flagged = rounds.filter((entry) => entry.overdue || entry.issues || entry.revoked)
     .sort((a, b) => b.overdue - a.overdue || b.issues - a.issues).slice(0, 4);
@@ -210,8 +215,11 @@ export default async function Dashboard({ searchParams }: {
       </div>
       <section id="ableserunden" className="panel">
         <h2>Ableserunden</h2>
+        {(query.roundChange === "removed" || query.roundChange === "restored") && <p className="notice" role="status">
+          {query.roundChange === "removed" ? "Ableserunde entfernt." : "Ableserunde wiederhergestellt."}
+        </p>}
         {rounds.length ? <div className="table"><table>
-          <thead><tr><th>Runde / Objekt</th><th>Frist</th><th>Fortschritt</th><th>Offen</th><th>Überfällig</th></tr></thead>
+          <thead><tr><th>Runde / Objekt</th><th>Frist</th><th>Fortschritt</th><th>Offen</th><th>Überfällig</th>{isAdmin && <th>Aktionen</th>}</tr></thead>
           <tbody>{rounds.map((entry) => <tr key={entry.id}>
             <td><Link href={`/dashboard?round=${entry.id}#rundendetails`} aria-current={round?.id === entry.id ? "true" : undefined}>{entry.title}</Link><br /><small>{entry.property_name}</small></td>
             <td>{dateLabel(entry.due)}</td>
@@ -221,8 +229,25 @@ export default async function Dashboard({ searchParams }: {
               {entry.revoked > 0 && <small className="muted-block">{entry.revoked} gesperrt</small>}
             </td>
             <td>{entry.open}</td><td>{entry.overdue}</td>
+            {isAdmin && <td><details>
+              <summary>Entfernen</summary>
+              <form className="account-operation" action="/api/round-remove" method="post">
+                <input type="hidden" name="round" value={entry.id} />
+                <label><span><input type="checkbox" name="confirm" required /> Runde und Ableselinks ausblenden</span></label>
+                <button className="secondary">Runde entfernen</button>
+              </form>
+            </details></td>}
           </tr>)}</tbody>
         </table></div> : <p className="meta">Noch keine Ableserunden.</p>}
+        {isAdmin && removedRounds.length > 0 && <details>
+          <summary>Entfernte Runden ({removedRounds.length})</summary>
+          {removedRounds.map((entry) => <form key={entry.id} className="bar account-operation" action="/api/round-restore" method="post">
+            <input type="hidden" name="round" value={entry.id} />
+            <span>{entry.title} · {entry.property_number} · entfernt am {formatTime.format(new Date(entry.removed_at))}</span>
+            <button className="secondary">Wiederherstellen</button>
+          </form>)}
+          <p className="meta">Beim Wiederherstellen gelten die ursprünglichen Ablesefristen und Links.</p>
+        </details>}
       </section>
     {round && <section id="rundendetails" className="panel">
       <div className="bar">

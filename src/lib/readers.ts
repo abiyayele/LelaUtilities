@@ -2,7 +2,7 @@ import { parse } from "csv-parse/sync";
 import { randomBytes } from "node:crypto";
 import { audit } from "./auth";
 import { db, transaction } from "./database";
-import { today } from "./rounds";
+import { activeRound, today } from "./rounds";
 
 export type Reader = { id: number; name: string; email: string };
 export function readers() {
@@ -121,7 +121,7 @@ export function deliveryRows(round: number) {
 
 export function prepareLists(round: number, actor: number) {
   transaction((database) => {
-    const record = database.prepare("SELECT due FROM rounds WHERE id=?").get(round);
+    const record = activeRound(round);
     if (!record) throw new Error("Ableserunde nicht gefunden.");
     if (String(record.due) < today()) throw new Error("Die Ablesefrist ist abgelaufen.");
     const ensure = database.prepare(`
@@ -144,6 +144,7 @@ export function prepareLists(round: number, actor: number) {
 
 export function revokeList(round: number, list: number, actor: number) {
   transaction((database) => {
+    if (!activeRound(round)) throw new Error("Ableserunde nicht gefunden.");
     const current = database.prepare("SELECT 1 FROM reading_lists WHERE id=? AND round_id=?").get(list, round);
     if (!current) throw new Error("Ableseliste nicht gefunden.");
     const rotate = database.prepare("UPDATE requests SET token=? WHERE id=?");

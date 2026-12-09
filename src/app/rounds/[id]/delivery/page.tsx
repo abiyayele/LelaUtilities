@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { canManageStaff, readingOrigin, staffSession } from "@/lib/auth";
 import { db } from "@/lib/database";
 import { deliveryRows } from "@/lib/readers";
-import { today } from "@/lib/rounds";
+import { activeRound, today } from "@/lib/rounds";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; error?: string }> };
 
@@ -13,7 +13,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
   if (staff.must_change) redirect("/account");
   const id = Number((await params).id);
   if (!Number.isSafeInteger(id) || id < 1) notFound();
-  const round = db().prepare("SELECT title,due FROM rounds WHERE id=?").get(id) as { title: string; due: string } | undefined;
+  const round = activeRound(id);
   if (!round) notFound();
   const { saved, error } = await searchParams;
   const rows = deliveryRows(id);

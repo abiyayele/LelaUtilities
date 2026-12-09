@@ -107,6 +107,11 @@ export function db() {
       staff_id INTEGER NOT NULL REFERENCES staff(id), old_value TEXT, old_problem TEXT,
       new_value TEXT, reason TEXT NOT NULL, changed_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS removed_rounds (
+      round_id INTEGER PRIMARY KEY REFERENCES rounds(id) ON DELETE CASCADE,
+      staff_id INTEGER NOT NULL REFERENCES staff(id),
+      removed_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS staff_audit (
       id INTEGER PRIMARY KEY,
       staff_id INTEGER NOT NULL REFERENCES staff(id),

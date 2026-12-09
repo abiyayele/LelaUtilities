@@ -8,7 +8,7 @@ import { editMeter } from "@/lib/meter-details";
 import { assignReader, importReaders, prepareLists, revokeList, saveReader } from "@/lib/readers";
 import { createMeter } from "@/lib/meter-create";
 import { dateIso, decimal, importMeters } from "@/lib/meter-import";
-import { requests, status, today, tokenPattern } from "@/lib/rounds";
+import { activeRound, requests, setRoundRemoved, status, today, tokenPattern } from "@/lib/rounds";
 
 const token = () => randomBytes(32).toString("base64url");
 const redirect = (path: string) => Response.redirect(new URL(path, origin()), 303);
@@ -16,7 +16,7 @@ const roundUrl = (round: number) => `/dashboard?round=${round}`;
 const maxRequestBytes = 12 * 1024 * 1024;
 const invalid = (message: string) => new Response(message, { status: 400 });
 const anonymousActions = new Set(["login", "setup", "submit"]);
-const adminActions = new Set(["import", "meter-create", "meter-edit", "reader-import", "reader-save", "reader-assign", "delivery-revoke", "reopen", "correct", "staff-create", "staff-manage"]);
+const adminActions = new Set(["import", "meter-create", "meter-edit", "reader-import", "reader-save", "reader-assign", "delivery-revoke", "round-remove", "round-restore", "reopen", "correct", "staff-create", "staff-manage"]);
 const denied = () => new Response("Keine Berechtigung", { status: 403 });
 const attempts = new Map<string, { count: number; until: number }>();
 
@@ -170,6 +170,14 @@ export async function POST(request: Request, { params }: Context) {
           (database, count) => audit(database, staff.id, "Zähler importiert", String(count)));
         return redirect(`/dashboard?imported=${meters}&history=${added}`);
       }
+      case "round-remove":
+      case "round-restore": {
+        if (!staff) return denied();
+        const remove = action === "round-remove";
+        if (remove && field("confirm") !== "on") return invalid("Bitte das Entfernen bestätigen.");
+        setRoundRemoved(round, staff.id, remove);
+        return redirect(`/dashboard?roundChange=${remove ? "removed" : "restored"}#ableserunden`);
+      }
       case "round": {
         if (!staff) return denied();
         const due = dateIso(field("due"));
@@ -198,7 +206,7 @@ export async function POST(request: Request, { params }: Context) {
         db().prepare(`
           UPDATE requests SET value=?, problem=?, submitted_at=?
           WHERE token=? AND submitted_at IS NULL AND revoked=0
-            AND round_id IN (SELECT id FROM rounds WHERE due>=?)
+            AND round_id IN (SELECT id FROM rounds WHERE due>=? AND id NOT IN (SELECT round_id FROM removed_rounds))
         `).run(value, problem || null, new Date().toISOString(), readingToken, today());
         return Response.redirect(new URL(`/read/${readingToken}${readQuery.size ? "?" + readQuery : ""}`, allowedOrigin), 303);
       }
@@ -209,6 +217,7 @@ export async function POST(request: Request, { params }: Context) {
         const reason = field("reason");
         if (!reason || reason.length > 300) return invalid("Bitte einen Korrekturgrund eingeben.");
         transaction((database) => {
+          if (!activeRound(round)) throw new Error("Ableserunde nicht gefunden.");
           const old = database.prepare(`
             SELECT q.value,q.problem,q.revoked,r.due FROM requests q JOIN rounds r ON r.id=q.round_id
             WHERE q.id=? AND q.round_id=? AND q.submitted_at IS NOT NULL
@@ -237,10 +246,11 @@ export async function POST(request: Request, { params }: Context) {
       case "revoke":
         if (!staff) return denied();
         transaction((database) => {
+          if (!activeRound(round)) throw new Error("Ableserunde nicht gefunden.");
           const changed = action === "reissue"
             ? database.prepare(`
                 UPDATE requests SET token=?,revoked=0 WHERE id=? AND round_id=? AND submitted_at IS NULL
-                  AND round_id IN (SELECT id FROM rounds WHERE due>=?)
+                  AND round_id IN (SELECT id FROM rounds WHERE due>=? AND id NOT IN (SELECT round_id FROM removed_rounds))
               `).run(token(), id, round, today())
             : database.prepare("UPDATE requests SET revoked=1 WHERE id=? AND round_id=? AND submitted_at IS NULL AND revoked=0").run(id, round);
           if (changed.changes) audit(database, staff.id, action === "reissue" ? "Ableselink neu erstellt" : "Ableselink gesperrt", String(id));

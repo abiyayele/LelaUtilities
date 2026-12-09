@@ -25,14 +25,14 @@ export default async function MeterPage({ params, searchParams }: Props) {
   const submissions = database.prepare(`
     SELECT q.id,q.submitted_at,q.value,q.problem,q.round_id,r.title
     FROM requests q JOIN rounds r ON q.round_id=r.id
-    WHERE q.meter_id=? AND q.submitted_at IS NOT NULL ORDER BY q.submitted_at DESC
+    WHERE q.meter_id=? AND q.submitted_at IS NOT NULL AND q.round_id NOT IN (SELECT round_id FROM removed_rounds) ORDER BY q.submitted_at DESC
   `).all(id) as { id: number; submitted_at: string; value: string | null; problem: string | null; round_id: number; title: string }[];
   const changes = database.prepare(`
     SELECT c.changed_at,c.old_value,c.old_problem,c.new_value,c.reason,s.name AS actor
-    FROM submission_changes c JOIN requests q ON q.id=c.request_id JOIN staff s ON s.id=c.staff_id WHERE q.meter_id=?
+    FROM submission_changes c JOIN requests q ON q.id=c.request_id JOIN staff s ON s.id=c.staff_id WHERE q.meter_id=? AND q.round_id NOT IN (SELECT round_id FROM removed_rounds)
     UNION ALL
     SELECT c.changed_at,c.old_value,NULL,c.new_value,c.reason,NULL
-    FROM corrections c JOIN requests q ON q.id=c.request_id WHERE q.meter_id=?
+    FROM corrections c JOIN requests q ON q.id=c.request_id WHERE q.meter_id=? AND q.round_id NOT IN (SELECT round_id FROM removed_rounds)
       AND NOT EXISTS (SELECT 1 FROM submission_changes e WHERE e.request_id=c.request_id AND e.changed_at=c.changed_at)
     ORDER BY changed_at DESC
   `).all(id,id) as { changed_at: string; old_value: string | null; old_problem: string | null; new_value: string | null; reason: string; actor: string | null }[];

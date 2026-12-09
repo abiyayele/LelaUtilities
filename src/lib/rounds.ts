@@ -1,4 +1,5 @@
-import { db } from "./database";
+import { audit } from "./auth";
+import { db, transaction } from "./database";
 
 export const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 
@@ -11,6 +12,7 @@ const details = `
          m.type, m.number, m.name, m.location, m.register, r.due,
          (SELECT h.value FROM history h WHERE h.meter_id=m.id ORDER BY h.date DESC LIMIT 1) AS previous
   FROM requests q JOIN meters m ON q.meter_id=m.id JOIN rounds r ON q.round_id=r.id
+    AND NOT EXISTS (SELECT 1 FROM removed_rounds x WHERE x.round_id=r.id)
 `;
 
 export type ReadingRequest = {
@@ -35,4 +37,21 @@ export function status(row: ReadingRequest) {
   if (row.submitted_at) return "Erledigt";
   if (row.revoked) return "Gesperrt";
   return row.due < today() ? "Überfällig" : "Offen";
+}
+
+export function activeRound(id: number) {
+  return db().prepare(`
+    SELECT id,title,due FROM rounds WHERE id=? AND id NOT IN (SELECT round_id FROM removed_rounds)
+  `).get(id) as { id: number; title: string; due: string } | undefined;
+}
+
+export function setRoundRemoved(id: number, actor: number, remove: boolean) {
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error("Ungültige Ableserunde.");
+  transaction((database) => {
+    if (!database.prepare("SELECT 1 FROM rounds WHERE id=?").get(id)) throw new Error("Ableserunde nicht gefunden.");
+    const result = remove
+      ? database.prepare("INSERT OR IGNORE INTO removed_rounds VALUES (?,?,?)").run(id, actor, new Date().toISOString())
+      : database.prepare("DELETE FROM removed_rounds WHERE round_id=?").run(id);
+    if (result.changes) audit(database, actor, remove ? "Ableserunde entfernt" : "Ableserunde wiederhergestellt", String(id));
+  });
 }
