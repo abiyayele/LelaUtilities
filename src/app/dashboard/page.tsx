@@ -69,7 +69,10 @@ export default async function Dashboard({ searchParams }: {
     <h1>{round.title}</h1>
     <p>{t("Ablesefrist", "Deadline")} {dateLabel(round.due)}</p>
     <p className="no-print"><Link href={`/dashboard?round=${round.id}`}>{t("Zurück zur Ableserunde", "Back to reading round")}</Link> · {t("Über das Browser-Menü drucken oder als PDF speichern.", "Print or save as PDF from your browser.")}</p>
-    {!cards.length && <p>{t("Keine offenen Ableselinks vorhanden.", "No open reading links.")}</p>}
+    {!cards.length && <p>{round.due < day
+      ? t("Die Ablesefrist ist abgelaufen. Die Ableselinks sind geschlossen.", "The deadline has passed. Reading links are closed.")
+      : t("Für diese Runde sind keine Zähler mit offenem Ableselink vorhanden. Prüfen Sie den Status in der Ableserunde.", "This round has no meters with an open reading link. Check the meter statuses in the reading round.")}</p>}
+    <p className="no-print"><Link href={`/rounds/${round.id}/delivery`}>{t("Ableselisten und QR-Codes für Kontakte", "Reading lists and QR codes for contacts")}</Link></p>
     <div className="qr-grid">
       {cards.map(({ row, url, svg }) => <article className="qr-card" key={row.id}>
         <strong>{row.type} · {row.number}</strong>

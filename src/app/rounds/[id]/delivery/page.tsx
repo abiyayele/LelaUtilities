@@ -1,9 +1,11 @@
+import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import QRCode from "qrcode";
 import { canManageStaff, readingOrigin, staffSession } from "@/lib/auth";
 import { db } from "@/lib/database";
 import { deliveryRows } from "@/lib/readers";
-import { activeRound, today } from "@/lib/rounds";
+import { activeRound, requests, status, today } from "@/lib/rounds";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; error?: string }> };
 
@@ -26,6 +28,14 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
   const local = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
   const expired = round.due < today();
   const deadline = round.due.split("-").reverse().join(".");
+  const openIds = new Set(requests(id).filter((row) => status(row) === "Offen").map((row) => row.id));
+  const recipients = await Promise.all(groups.map(async (group) => {
+    const assigned = rows.filter((row) => row.token === group.token);
+    const open = assigned.filter((row) => openIds.has(row.id)).length;
+    const url = new URL(`/reading-list/${group.token}`, base).href;
+    const qr = open > 0 ? await QRCode.toDataURL(url, { width: 360, margin: 4, errorCorrectionLevel: "M" }) : null;
+    return { ...group, total: assigned.length, open, url, qr };
+  }));
 
   return <main className="staff-main account-admin">
     <p><Link href={`/dashboard?round=${id}#rundendetails`}>← Ableserunde</Link></p>
@@ -54,16 +64,19 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
     <section className="panel">
       <h2>Ableselisten und E-Mail-Entwürfe</h2>
       {!groups.length && <p className="meta">Noch keine Ableselisten erstellt.</p>}
-      {groups.map((group) => {
-        const url = new URL(`/reading-list/${group.token}`, base).href;
-        const count = rows.filter((row) => row.token === group.token).length;
+      {recipients.some((group) => group.qr) && !local && <p className="meta">Der E-Mail-Entwurf enthält den Ableselink. Laden Sie den QR-Code herunter und hängen Sie ihn bei Bedarf an.</p>}
+      {recipients.map((group) => {
         const subject = `PIMO · ${round.title}`;
-        const body = `Guten Tag ${group.name},\n\nbitte melden Sie die ${count} zugewiesenen Zählerstände bis zum ${deadline}.\n\n${url}\n\nVielen Dank\nPIMO`;
+        const body = `Guten Tag ${group.name},\n\nbitte melden Sie die noch offenen Zählerstände bis zum ${deadline}. Ihre Ableseliste öffnet sich ohne Anmeldung:\n\n${group.url}\n\nVielen Dank\nPIMO`;
         const mail = `mailto:${encodeURIComponent(group.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
         return <details key={group.id}>
-          <summary>{group.name} · {count} Zähler {group.email && `· ${group.email}`}</summary>
-          <label>Ableselink<input readOnly value={url} /></label>
-          <p><Link href={url}>Ableseliste ansehen</Link>{group.email && !expired && !local && <> · <a href={mail}>E-Mail-Entwurf öffnen</a></>}</p>
+          <summary>{group.name} · {group.open} von {group.total} offen {group.email && `· ${group.email}`}</summary>
+          <label>Ableselink<input readOnly value={group.url} /></label>
+          <p><a href={group.url}>Ableseliste ansehen</a>{group.email && group.qr && !local && <> · <a href={mail}>E-Mail-Entwurf öffnen</a></>}</p>
+          {group.qr ? <div>
+            <Image src={group.qr} alt={`QR-Code zur Ableseliste für ${group.name}`} width={160} height={160} unoptimized />
+            <p><a href={group.qr} download={`PIMO-Ableseliste-${id}-${group.id}.png`}>QR-Code herunterladen</a></p>
+          </div> : !expired && <p className="meta">Für diese Ableseliste sind keine Zählerstände offen.</p>}
           {canManageStaff(staff) && <form className="account-operation" action="/api/delivery-revoke" method="post">
             <input type="hidden" name="id" value={group.id} /><input type="hidden" name="round" value={id} />
             <label><span><input name="confirm" type="checkbox" required /> Listenlink und bisherige QR-Links dieser Liste sperren</span></label>
