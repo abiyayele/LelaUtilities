@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { uiLanguage, uiLanguageCookie } from "@/lib/ui-language";
 import { randomBytes } from "node:crypto";
 import { removalScope, removeData } from "@/lib/data-removal";
 import { db, transaction } from "@/lib/database";
@@ -57,6 +59,7 @@ export async function POST(request: Request, { params }: Context) {
   const readingToken = field("token");
   const listToken = field("list");
   const readQuery = new URLSearchParams(tokenPattern.test(listToken) ? { list: listToken } : {});
+  if (field("lang") === "en") readQuery.set("lang", "en");
   try {
     switch (action) {
       case "login": {
@@ -99,6 +102,14 @@ export async function POST(request: Request, { params }: Context) {
           return redirect("/staff?error=" + encodeURIComponent(error instanceof Error && !("code" in error) ? error.message : "Kontoaktion fehlgeschlagen."));
         }
         return redirect("/staff?saved=1");
+      }
+      case "ui-language": {
+        const language = uiLanguage(field("language"));
+        (await cookies()).set(uiLanguageCookie, language, {
+          path: "/", sameSite: "lax", httpOnly: true, secure: new URL(origin()).protocol === "https:",
+          maxAge: 60 * 60 * 24 * 365,
+        });
+        return redirect(Number.isSafeInteger(round) && round > 0 ? roundUrl(round) : "/dashboard");
       }
       case "logout":
         await logOut();

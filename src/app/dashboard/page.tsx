@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { readingDate, readingLabel, uiLanguage, uiLanguageCookie, uiText } from "@/lib/ui-language";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import QRCode from "qrcode";
@@ -17,11 +19,6 @@ type RecentReading = {
 type Meter = {
   id: number; number: string; type: string; property_name: string; unit_name: string; location: string; register: string;
 };
-const formatCount = new Intl.NumberFormat("de-DE");
-const formatTime = new Intl.DateTimeFormat("de-DE", {
-  timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short",
-});
-const dateLabel = (date: string) => date.split("-").reverse().join(".");
 
 export default async function Dashboard({ searchParams }: {
   searchParams: Promise<{ round?: string; qr?: string; imported?: string; history?: string; property?: string; search?: string; state?: string; page?: string; meterAdded?: string; roundChange?: string }>;
@@ -30,6 +27,12 @@ export default async function Dashboard({ searchParams }: {
   if (!staff) redirect("/login");
   if (staff.must_change) redirect("/account");
   const isAdmin = canManageStaff(staff);
+  const language = uiLanguage((await cookies()).get(uiLanguageCookie)?.value);
+  const t = uiText(language);
+  const locale = t("de-DE", "en-GB");
+  const formatCount = new Intl.NumberFormat(locale);
+  const formatTime = new Intl.DateTimeFormat(locale, { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
+  const dateLabel = (date: string) => readingDate(date, language);
   const query = await searchParams;
   const database = db();
   const properties = database.prepare(`
@@ -57,23 +60,23 @@ export default async function Dashboard({ searchParams }: {
   const round = rounds.find((entry) => entry.id === Number(query.round));
   const rows = round ? requests(round.id) : [];
   const cards = query.qr && round ? await Promise.all(rows.filter((row) => status(row) === "Offen").map(async (row) => {
-    const url = new URL(`/read/${row.token}`, readingOrigin()).href;
+    const url = new URL(`/read/${row.token}${language === "en" ? "?lang=en" : ""}`, readingOrigin()).href;
     return { row, url, svg: await QRCode.toString(url, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) };
   })) : null;
 
-  if (round && cards) return <main>
+  if (round && cards) return <main lang={language}>
     <p className="brand">PIMO</p>
     <h1>{round.title}</h1>
-    <p>Ablesefrist {round.due}</p>
-    <p className="no-print"><Link href={`/dashboard?round=${round.id}`}>Zurück zur Ableserunde</Link> · Über das Browser-Menü drucken oder als PDF speichern.</p>
-    {!cards.length && <p>Keine offenen Ableselinks vorhanden.</p>}
+    <p>{t("Ablesefrist", "Deadline")} {dateLabel(round.due)}</p>
+    <p className="no-print"><Link href={`/dashboard?round=${round.id}`}>{t("Zurück zur Ableserunde", "Back to reading round")}</Link> · {t("Über das Browser-Menü drucken oder als PDF speichern.", "Print or save as PDF from your browser.")}</p>
+    {!cards.length && <p>{t("Keine offenen Ableselinks vorhanden.", "No open reading links.")}</p>}
     <div className="qr-grid">
       {cards.map(({ row, url, svg }) => <article className="qr-card" key={row.id}>
         <strong>{row.type} · {row.number}</strong>
         {row.register && <div>{row.register}</div>}
         <p>{row.property_name}<br />{[row.building, row.unit_name || row.unit_number, row.location].filter(Boolean).join(" · ")}</p>
-        <div role="img" aria-label="QR-Code zur Zählerablesung" dangerouslySetInnerHTML={{ __html: svg }} />
-        <a href={url}>Zählerstand melden</a>
+        <div role="img" aria-label={t("QR-Code zur Zählerablesung", "Meter reading QR code")} dangerouslySetInnerHTML={{ __html: svg }} />
+        <a href={url}>{t("Zählerstand melden", "Submit reading")}</a>
       </article>)}
     </div>
   </main>;
@@ -115,246 +118,253 @@ export default async function Dashboard({ searchParams }: {
   const completed = rounds.reduce((sum, item) => sum + item.completed, 0);
   const visibleRows = query.state ? rows.filter((row) => status(row) === query.state) : rows;
 
-  return <div className="staff-shell">
+  const selectedSection = round ? "rounds" : query.property || query.search || query.page ? "meters" : "overview";
+  const outstanding = overdue + issues;
+
+  return <div className="staff-shell" lang={language}>
     <aside className="sidebar">
-      <Link href="/dashboard" className="staff-brand"><span>PIMO</span><small>Zählerablesung</small></Link>
-      <nav aria-label="Hauptnavigation">
-        <a href="/dashboard">Übersicht</a>
-        <a href="#ableserunden">Ableserunden</a>
-        <a href="#zaehlerbestand">Zählerbestand</a>
-        {isAdmin && <><a href="#import">CSV-Import</a><Link href="/readers">Ablesekontakte</Link><Link href="/staff">Teamkonten</Link><Link href="/data">Datenverwaltung</Link></>}
-        <Link href="/account">Mein Konto</Link>
+      <Link href="/dashboard" className="staff-brand"><span>PIMO</span><small>{t("Zählerablesung", "Meter readings")}</small></Link>
+      <nav aria-label={t("Hauptnavigation", "Main navigation")}>
+        <a href="/dashboard" aria-current={selectedSection === "overview" ? "page" : undefined}>{t("Übersicht", "Overview")}</a>
+        <a href="#ableserunden" aria-current={selectedSection === "rounds" ? "location" : undefined}>{t("Ableserunden", "Reading rounds")}</a>
+        <a href="#zaehlerbestand" aria-current={selectedSection === "meters" ? "location" : undefined}>{t("Zählerbestand", "Meter inventory")}</a>
+        {isAdmin && <>
+          <a href="#import">{t("CSV-Import", "CSV import")}</a>
+          <Link href="/readers">{t("Ablesekontakte", "Reading contacts")}</Link>
+          <Link href="/staff">{t("Teamkonten", "Team accounts")}</Link>
+          <Link href="/data">{t("Datenverwaltung", "Data management")}</Link>
+        </>}
+        <Link href="/account">{t("Mein Konto", "My account")}</Link>
       </nav>
       <div className="staff-identity">
-        <strong>{staff.name}</strong><small>{roleLabel(staff.role)}</small>
-        <form method="post" action="/api/logout"><button className="side-logout">Abmelden</button></form>
+        <strong>{staff.name}</strong><small>{language === "en" ? (isAdmin ? "Administrator" : "Employee") : roleLabel(staff.role)}</small>
+        <form method="post" action="/api/logout"><button className="side-logout">{t("Abmelden", "Sign out")}</button></form>
       </div>
     </aside>
     <main className="staff-main">
       <header className="staff-heading">
-        <div><h1>Zählerübersicht</h1><p className="meta">Ablesefortschritt und Handlungsbedarf im gesamten Bestand</p></div>
-        {(properties.length > 0 || isAdmin) && <a className="button" href={properties.length ? "#neue-runde" : "#import"}>
-          {properties.length ? "+ Ableserunde erstellen" : "Zähler importieren"}
-        </a>}
+        <h1>{t("Zählerübersicht", "Meter overview")}</h1>
+        <div className="bar staff-heading-actions">
+          <form action="/api/ui-language" method="post">
+            <input type="hidden" name="language" value={t("en", "de")} />
+            {round && <input type="hidden" name="round" value={round.id} />}
+            <button className="secondary" lang={t("en", "de")}>{t("English", "Deutsch")}</button>
+          </form>
+          {(properties.length > 0 || isAdmin) && <a className="button" href={properties.length ? "#neue-runde" : "#import"}>
+            {properties.length ? t("+ Ableserunde erstellen", "+ Create reading round") : t("Zähler importieren", "Import meters")}
+          </a>}
+        </div>
       </header>
-      {query.imported && <p className="notice" role="status">{Number(query.imported)} Zähler verarbeitet · {Number(query.history)} historische Ablesungen ergänzt</p>}
+      {query.imported && <p className="notice" role="status">{Number(query.imported)} {t("Zähler verarbeitet", "meters processed")} · {Number(query.history)} {t("historische Ablesungen ergänzt", "historical readings added")}</p>}
       <dl className="metric-grid">
         {[
-          { label: "Objekte", count: properties.length, hint: "Im Zählerbestand", tone: "blue" },
-          { label: "Zähler im Bestand", count: totalMeters, hint: "Über alle Objekte", tone: "cyan" },
-          { label: "Offene Ablesungen", count: open, hint: "Innerhalb der Frist", tone: "amber" },
-          { label: "Abgelesen", count: completed, hint: "Über alle Runden", tone: "green" },
-        ].map(({ label, count, hint, tone }) => <div key={label} className={`metric metric-${tone}`}>
-          <dt>{label}</dt><dd>{formatCount.format(count)}</dd><small>{hint}</small>
+          [t("Objekte", "Properties"), properties.length],
+          [t("Zähler im Bestand", "Meter registers"), totalMeters],
+          [t("Offene Ablesungen", "Open readings"), open],
+          [t("Abgelesen", "Submitted readings"), completed],
+        ].map(([label, count]) => <div key={label} className="metric">
+          <dt>{label}</dt><dd>{formatCount.format(Number(count))}</dd>
         </div>)}
       </dl>
       <div className="overview-grid">
         <section className="round-spotlight" aria-labelledby="spotlight-title">
-          <div className="spotlight-head">
-            <div>
-              <p className="spotlight-label">{round ? "Ausgewählte Runde" : "Ableserunde im Fokus"}</p>
-              <h2 id="spotlight-title">{latest?.title ?? "Erste Ableserunde"}</h2>
-              {latest ? <p>{latest.property_name} · Frist {dateLabel(latest.due)}</p> :
-                <p>{properties.length ? "Wählen Sie ein Objekt und legen Sie die Ablesefrist fest." : isAdmin ? "Importieren Sie die Zählerliste, um eine Runde zu starten." : "Ein Administrator muss zunächst Zähler importieren."}</p>}
-            </div>
-            {latest && <div className="round-dial" style={{ backgroundImage: `conic-gradient(#67e6bb ${percent}%, #2b4770 0)` }}>
-              <span>{percent}%</span>
-            </div>}
-          </div>
+          <p className="spotlight-label">{round ? t("Ausgewählte Runde", "Selected round") : t("Ableserunde im Fokus", "Reading round in focus")}</p>
+          <h2 id="spotlight-title">{latest?.property_name ?? t("Erste Ableserunde", "First reading round")}</h2>
           {latest ? <>
-            <div className="spotlight-stats">
-              <div><strong>{latest.completed} / {latest.total}</strong><span>Abgelesen</span></div>
-              <div><strong>{latest.open}</strong><span>Offen</span></div>
-              <div><strong>{latest.overdue}</strong><span>Überfällig</span></div>
+            <p className="spotlight-subtitle">{latest.title} · {t("Frist", "Due")} {dateLabel(latest.due)}</p>
+            <div className="spotlight-progress">
+              <div className="bar">
+                <strong>{latest.completed} {t("von", "of")} {latest.total} {t("abgelesen", "readings received")}</strong>
+                <span>{percent}%</span>
+              </div>
+              <progress value={latest.completed} max={latest.total || 1} aria-label={t("Fortschritt der Ableserunde", "Reading round progress")} />
             </div>
-            <Link className="spotlight-link" href={`/dashboard?round=${latest.id}#rundendetails`}>Ableserunde öffnen <span aria-hidden="true">→</span></Link>
-          </> : (properties.length > 0 || isAdmin) && <a className="spotlight-link" href={properties.length ? "#neue-runde" : "#import"}>
-            {properties.length ? "Runde erstellen" : "Zum CSV-Import"} <span aria-hidden="true">→</span>
-          </a>}
+            <div className="spotlight-actions">
+              <Link className="button" href={`/dashboard?round=${latest.id}#rundendetails`}>{t("Ableserunde öffnen", "Open round")}</Link>
+              <Link className="spotlight-secondary" href={`/dashboard?round=${latest.id}&qr=1`}>{t("QR-Bogen", "QR sheet")}</Link>
+            </div>
+          </> : <>
+            <p className="spotlight-subtitle">{properties.length
+              ? t("Wählen Sie ein Objekt und legen Sie die Ablesefrist fest.", "Choose a property and set a deadline.")
+              : t("Importieren Sie die Zählerliste, um eine Runde zu starten.", "Import meters to start a round.")
+            }</p>
+            {(properties.length > 0 || isAdmin) && <div className="spotlight-actions">
+              <a className="button" href={properties.length ? "#neue-runde" : "#import"}>
+                {properties.length ? t("Runde erstellen", "Create round") : t("Zum CSV-Import", "Import CSV")}
+              </a>
+            </div>}
+          </>}
         </section>
         <section className="panel attention-panel">
-          <h2>Handlungsbedarf</h2>
-          <div className="attention-metrics">
-            <div><strong>{overdue}</strong><span>Überfällig</span></div>
-            <div><strong>{issues}</strong><span>Nicht ablesbar</span></div>
-          </div>
+          <h2>{t("Handlungsbedarf", "Needs attention")}</h2>
+          {outstanding > 0 && <div className="attention-metrics">
+            {overdue > 0 && <div><strong>{overdue}</strong><span>{t("Überfällig", "Overdue")}</span></div>}
+            {issues > 0 && <div><strong>{issues}</strong><span>{t("Nicht ablesbar", "Could not read")}</span></div>}
+          </div>}
           {flagged.length ? <ul className="activity-list">
             {flagged.map((entry) => <li key={entry.id}>
               <Link href={`/dashboard?round=${entry.id}#rundendetails`}>{entry.title}</Link>
-              <small>{[entry.overdue && `${entry.overdue} überfällig`, entry.issues && `${entry.issues} nicht ablesbar`, entry.revoked && `${entry.revoked} gesperrt`].filter(Boolean).join(" · ")}</small>
+              <small>{[entry.overdue && `${entry.overdue} ${t("überfällig", "overdue")}`, entry.issues && `${entry.issues} ${t("nicht ablesbar", "unreadable")}`, entry.revoked && `${entry.revoked} ${t("gesperrt", "links disabled")}`].filter(Boolean).join(" · ")}</small>
             </li>)}
-          </ul> : <p className="meta">Keine offenen Hinweise.</p>}
+          </ul> : <p className="attention-clear">{t("Keine überfälligen oder nicht ablesbaren Zähler.", "No overdue or unreadable meters.")}</p>}
         </section>
       </div>
-      <div className="overview-grid activity-grid">
-        <section className="panel activity-panel">
-          <h2>Letzte Meldungen</h2>
-          {recent.length ? <ul className="activity-list">
-            {recent.map((item) => <li key={item.id}>
-              <div className="activity-row">
-                <Link href={`/dashboard?round=${item.round_id}#rundendetails`}>{item.type} · {item.number}</Link>
-                <span className="status-pill" data-state={item.problem ? "Nicht ablesbar" : "Erledigt"}>
-                  {item.problem ? "Nicht ablesbar" : item.value?.replace(".", ",") ?? "Erledigt"}
-                </span>
-              </div>
-              <small>{item.property_name} · {formatTime.format(new Date(item.submitted_at))}</small>
-            </li>)}
-          </ul> : <p className="meta">Hier erscheinen eingegangene Zählerstände und Meldungen.</p>}
-        </section>
-        <section className="panel activity-panel">
-          <h2>Schnellzugriff</h2>
-          <div className="quick-links">
-            <a href="#zaehlerbestand">Zähler suchen <span aria-hidden="true">→</span></a>
-            {isAdmin && <a href="#import">CSV importieren <span aria-hidden="true">→</span></a>}
-            {latest && <>
-              <Link href={`/dashboard?round=${latest.id}&qr=1`}>QR-Bogen öffnen <span aria-hidden="true">→</span></Link>
-              <a href={`/api/export?round=${latest.id}`}>Rundenergebnisse exportieren <span aria-hidden="true">↓</span></a>
-            </>}
-          </div>
-        </section>
-      </div>
+      <section className="panel recent-panel">
+        <h2>{t("Letzte Meldungen", "Recent submissions")}</h2>
+        {recent.length ? <ul className="activity-list">
+          {recent.map((item) => <li key={item.id}>
+            <div className="activity-row">
+              <Link href={`/dashboard?round=${item.round_id}#rundendetails`}>{item.type} · {item.number}</Link>
+              <span className="status-pill" data-state={item.problem ? "Nicht ablesbar" : "Erledigt"}>
+                {item.problem ? t("Nicht ablesbar", "Could not read") : (language === "de" ? item.value?.replace(".", ",") : item.value) ?? t("Erledigt", "Submitted")}
+              </span>
+            </div>
+            <small>{item.property_name} · {formatTime.format(new Date(item.submitted_at))}</small>
+          </li>)}
+        </ul> : <p className="meta">{t("Noch keine Meldungen.", "No submissions yet.")}</p>}
+      </section>
       <section id="ableserunden" className="panel">
-        <h2>Ableserunden</h2>
+        <h2>{t("Ableserunden", "Reading rounds")}</h2>
         {(query.roundChange === "removed" || query.roundChange === "restored") && <p className="notice" role="status">
-          {query.roundChange === "removed" ? "Ableserunde entfernt." : "Ableserunde wiederhergestellt."}
+          {query.roundChange === "removed" ? t("Ableserunde entfernt.", "Reading round removed.") : t("Ableserunde wiederhergestellt.", "Reading round restored.")}
         </p>}
         {rounds.length ? <div className="table"><table>
-          <thead><tr><th>Runde / Objekt</th><th>Frist</th><th>Fortschritt</th><th>Offen</th><th>Überfällig</th>{isAdmin && <th>Aktionen</th>}</tr></thead>
+          <thead><tr><th>{t("Runde / Objekt", "Round / Property")}</th><th>{t("Frist", "Deadline")}</th><th>{t("Fortschritt", "Progress")}</th><th>{t("Offen", "Open")}</th><th>{t("Überfällig", "Overdue")}</th>{isAdmin && <th>{t("Aktionen", "Actions")}</th>}</tr></thead>
           <tbody>{rounds.map((entry) => <tr key={entry.id}>
             <td><Link href={`/dashboard?round=${entry.id}#rundendetails`} aria-current={round?.id === entry.id ? "true" : undefined}>{entry.title}</Link><br /><small>{entry.property_name}</small></td>
             <td>{dateLabel(entry.due)}</td>
-            <td><div className="progress-cell"><progress value={entry.completed} max={entry.total || 1} aria-label="Abgelesene Zähler" />
+            <td><div className="progress-cell"><progress value={entry.completed} max={entry.total || 1} aria-label={t("Abgelesene Zähler", "Meters read")} />
               <span>{entry.completed} / {entry.total}</span></div>
-              {entry.issues > 0 && <small>{entry.issues} nicht ablesbar</small>}
-              {entry.revoked > 0 && <small className="muted-block">{entry.revoked} gesperrt</small>}
+              {entry.issues > 0 && <small>{entry.issues} {t("nicht ablesbar", "unreadable")}</small>}
+              {entry.revoked > 0 && <small className="muted-block">{entry.revoked} {t("gesperrt", "links disabled")}</small>}
             </td>
             <td>{entry.open}</td><td>{entry.overdue}</td>
             {isAdmin && <td><details>
-              <summary>Entfernen</summary>
+              <summary>{t("Entfernen", "Remove")}</summary>
               <form className="account-operation" action="/api/round-remove" method="post">
                 <input type="hidden" name="round" value={entry.id} />
-                <label><span><input type="checkbox" name="confirm" required /> Runde und Ableselinks ausblenden</span></label>
-                <button className="secondary">Runde entfernen</button>
+                <label><span><input type="checkbox" name="confirm" required /> {t("Runde und Ableselinks ausblenden", "Hide the round and disable its reading links")}</span></label>
+                <button className="secondary">{t("Runde entfernen", "Remove round")}</button>
               </form>
             </details></td>}
           </tr>)}</tbody>
-        </table></div> : <p className="meta">Noch keine Ableserunden.</p>}
+        </table></div> : <p className="meta">{t("Noch keine Ableserunden.", "No reading rounds yet.")}</p>}
         {isAdmin && removedRounds.length > 0 && <details>
-          <summary>Entfernte Runden ({removedRounds.length})</summary>
+          <summary>{t("Entfernte Runden", "Removed rounds")} ({removedRounds.length})</summary>
           {removedRounds.map((entry) => <form key={entry.id} className="bar account-operation" action="/api/round-restore" method="post">
             <input type="hidden" name="round" value={entry.id} />
-            <span>{entry.title} · {entry.property_number} · entfernt am {formatTime.format(new Date(entry.removed_at))}</span>
-            <button className="secondary">Wiederherstellen</button>
-            <Link href={`/data?scope=round&key=${entry.id}`}>Endgültig löschen</Link>
+            <span>{entry.title} · {entry.property_number} · {t("entfernt am", "removed on")} {formatTime.format(new Date(entry.removed_at))}</span>
+            <button className="secondary">{t("Wiederherstellen", "Restore")}</button>
+            <Link href={`/data?scope=round&key=${entry.id}`}>{t("Endgültig löschen", "Delete permanently")}</Link>
           </form>)}
-          <p className="meta">Beim Wiederherstellen gelten die ursprünglichen Ablesefristen und Links.</p>
+          <p className="meta">{t("Beim Wiederherstellen gelten die ursprünglichen Ablesefristen und Links.", "Restored rounds use their original deadlines and links.")}</p>
         </details>}
       </section>
     {round && <section id="rundendetails" className="panel">
       <div className="bar">
         <h2>{round.title}</h2>
         <div className="bar">
-          <Link className="button" href={`/rounds/${round.id}/delivery`}>Versand vorbereiten</Link>
-          <Link className="button" href={`/dashboard?round=${round.id}&qr=1`}>QR-Codes drucken</Link>
-          <a className="button" href={`/api/export?round=${round.id}`}>CSV herunterladen</a>
+          <Link className="button" href={`/rounds/${round.id}/delivery`}>{t("Versand vorbereiten", "Prepare delivery")}</Link>
+          <Link className="button" href={`/dashboard?round=${round.id}&qr=1`}>{t("QR-Codes drucken", "Print QR codes")}</Link>
+          <a className="button" href={`/api/export?round=${round.id}`}>{t("CSV herunterladen", "Download CSV")}</a>
         </div>
       </div>
-      <p className="meta">{round.property_name} · Frist {dateLabel(round.due)} · {round.completed} von {round.total} abgelesen</p>
+      <p className="meta">{round.property_name} · {t("Frist", "Due")} {dateLabel(round.due)} · {round.completed} {t("von", "of")} {round.total} {t("abgelesen", "readings received")}</p>
       <form className="filter-bar" action="/dashboard#rundendetails" method="get">
         <input type="hidden" name="round" value={round.id} />
-        <label>Status<select name="state" defaultValue={query.state ?? ""}>
-          <option value="">Alle</option>
-          {["Offen", "Erledigt", "Überfällig", "Nicht ablesbar", "Gesperrt"].map((item) => <option key={item}>{item}</option>)}
+        <label>{t("Status", "Status")}<select name="state" defaultValue={query.state ?? ""}>
+          <option value="">{t("Alle", "All")}</option>
+          {["Offen", "Erledigt", "Überfällig", "Nicht ablesbar", "Gesperrt"].map((item) => <option key={item} value={item}>{readingLabel(item, language)}</option>)}
         </select></label>
-        <button className="secondary">Filtern</button>
+        <button className="secondary">{t("Filtern", "Filter")}</button>
       </form>
       <div className="table"><table>
-        <thead><tr><th>Zähler</th><th>Einheit</th><th>Status</th><th>Stand</th><th>Aktionen</th></tr></thead>
+        <thead><tr><th>{t("Zähler", "Meter")}</th><th>{t("Einheit", "Unit")}</th><th>Status</th><th>{t("Stand", "Reading")}</th><th>{t("Aktionen", "Actions")}</th></tr></thead>
         <tbody>{visibleRows.map((row) => {
           const state = status(row);
           return <tr key={row.id}>
             <td>{row.type}<br /><Link href={`/meters/${row.meter_id}`}>{row.number}</Link>{row.register && <small className="muted-block">{row.register}</small>}</td>
-            <td>{row.unit_name || row.unit_number || (row.register ? "Objektzähler" : "–")}</td>
-            <td><span className="status-pill" data-state={state}>{state}</span>{row.problem && <small className="muted-block">{row.problem}</small>}</td>
-            <td>{row.value ?? "–"}{row.previous !== null && <><br /><small>Historisch {row.previous}{row.value !== null && Number(row.value) < Number(row.previous) ? " · Stand gesunken" : ""}</small></>}</td>
+            <td>{row.unit_name || row.unit_number || (row.register ? t("Objektzähler", "Property meter") : "–")}</td>
+            <td><span className="status-pill" data-state={state}>{readingLabel(state, language)}</span>{row.problem && <small className="muted-block">{readingLabel(row.problem, language)}</small>}</td>
+            <td>{row.value ?? "–"}{row.previous !== null && <><br /><small>{t("Historisch", "Previous")} {row.previous}{row.value !== null && Number(row.value) < Number(row.previous) ? t(" · Stand gesunken", " · Reading decreased") : ""}</small></>}</td>
             <td>
-              {state === "Offen" && <a href={`/read/${row.token}`}>Ableselink</a>}
+              {state === "Offen" && <a href={`/read/${row.token}?lang=${language}`}>{t("Ableselink", "Reading link")}</a>}
               {!row.submitted_at && row.due >= today() && <details>
-                <summary>Link verwalten</summary>
+                <summary>{t("Link verwalten", "Manage link")}</summary>
                 <form action={row.revoked ? "/api/reissue" : "/api/revoke"} method="post">
                   <input type="hidden" name="id" value={row.id} /><input type="hidden" name="round" value={round.id} />
-                  <button>{row.revoked ? "Neuen Link erstellen" : "Link sperren"}</button>
+                  <button>{row.revoked ? t("Neuen Link erstellen", "Create new link") : t("Link sperren", "Disable link")}</button>
                 </form>
               </details>}
               {isAdmin && row.submitted_at && <details>
-                <summary>Stand korrigieren</summary>
+                <summary>{t("Stand korrigieren", "Correct reading")}</summary>
                 <form action="/api/correct" method="post">
                   <input type="hidden" name="id" value={row.id} /><input type="hidden" name="round" value={round.id} />
-                  <label>Neuer Stand<input name="value" defaultValue={row.value ?? ""} inputMode="decimal" required /></label>
-                  <label>Grund<input name="reason" maxLength={300} required /></label>
-                  <button>Korrektur speichern</button>
+                  <label>{t("Neuer Stand", "New reading")}<input name="value" defaultValue={row.value ?? ""} inputMode="decimal" required /></label>
+                  <label>{t("Grund", "Reason")}<input name="reason" maxLength={300} required /></label>
+                  <button>{t("Korrektur speichern", "Save correction")}</button>
                 </form>
                 {!row.revoked && row.due >= day && <form className="account-operation" action="/api/reopen" method="post">
                   <input type="hidden" name="id" value={row.id} /><input type="hidden" name="round" value={round.id} />
-                  <label>Grund für erneute Ablesung<input name="reason" maxLength={300} required /></label>
-                  <button className="secondary">Meldung zurücksetzen</button>
+                  <label>{t("Grund für erneute Ablesung", "Reason for reopening")}<input name="reason" maxLength={300} required /></label>
+                  <button className="secondary">{t("Meldung zurücksetzen", "Reopen request")}</button>
                 </form>}
               </details>}
             </td>
           </tr>;
         })}</tbody>
       </table></div>
-      {!visibleRows.length && <p className="meta">Keine Ablesungen mit diesem Status.</p>}
+      {!visibleRows.length && <p className="meta">{t("Keine Ablesungen mit diesem Status.", "No readings match this status.")}</p>}
     </section>}
     <section id="zaehlerbestand" className="panel">
       <div className="bar meter-inventory-heading">
-        <h2>Zählerbestand</h2>
+        <h2>{t("Zählerbestand", "Meter inventory")}</h2>
         {isAdmin && <Link className="button" href={property ? `/meters/new?${new URLSearchParams({ property: property.property_number })}` : "/meters/new"}>
           + Zähler hinzufügen
         </Link>}
-        {isAdmin && property && <Link href={`/data?${new URLSearchParams({ scope: "property", key: property.property_number })}`}>Objektbestand löschen</Link>}
+        {isAdmin && property && <Link href={`/data?${new URLSearchParams({ scope: "property", key: property.property_number })}`}>{t("Objektbestand löschen", "Clear property inventory")}</Link>}
       </div>
-      {query.meterAdded === "1" && <p className="notice" role="status">Zähler gespeichert.</p>}
+      {query.meterAdded === "1" && <p className="notice" role="status">{t("Zähler gespeichert.", "Meter saved.")}</p>}
       <form className="filter-bar" action="/dashboard#zaehlerbestand" method="get">
-        <label>Objekt<select name="property" defaultValue={property?.property_number ?? ""}>
-          <option value="">Alle Objekte</option>
+        <label>{t("Objekt", "Property")}<select name="property" defaultValue={property?.property_number ?? ""}>
+          <option value="">{t("Alle Objekte", "All properties")}</option>
           {properties.map((item) => <option key={item.property_number} value={item.property_number}>{item.name}</option>)}
         </select></label>
-        <label>Zähler suchen<input name="search" defaultValue={search} maxLength={100} placeholder="Nummer, Art oder Einheit" /></label>
-        <button className="secondary">Anzeigen</button>
+        <label>{t("Zähler suchen", "Search meters")}<input name="search" defaultValue={search} maxLength={100} placeholder={t("Nummer, Art oder Einheit", "Number, type or unit")} /></label>
+        <button className="secondary">{t("Anzeigen", "Show results")}</button>
       </form>
       {meters.length > 0 ? <>
-        <p className="meta">{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, matches)} von {matches} Zählern</p>
+        <p className="meta">{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, matches)} {t("von", "of")} {matches} {t("Zählern", "meters")}</p>
         <div className="table"><table>
-          <thead><tr><th>Zählernummer</th><th>Art</th><th>Objekt</th><th>Einheit / Ort</th></tr></thead>
+          <thead><tr><th>{t("Zählernummer", "Meter number")}</th><th>{t("Art", "Type")}</th><th>{t("Objekt", "Property")}</th><th>{t("Einheit / Ort", "Unit / Location")}</th></tr></thead>
           <tbody>{meters.map((meter) => <tr key={meter.id}><td><Link href={`/meters/${meter.id}`}>{meter.number}</Link>{meter.register && <small className="muted-block">{meter.register}</small>}</td><td>{meter.type}</td>
-            <td>{meter.property_name}</td><td>{[meter.unit_name || (meter.register ? "Objektzähler" : ""), meter.location].filter(Boolean).join(" · ") || "–"}</td></tr>)}</tbody>
+            <td>{meter.property_name}</td><td>{[meter.unit_name || (meter.register ? t("Objektzähler", "Property meter") : ""), meter.location].filter(Boolean).join(" · ") || "–"}</td></tr>)}</tbody>
         </table></div>
-        {lastPage > 1 && <nav aria-label="Seiten im Zählerbestand" className="inventory-pages">
-          {page > 1 && <Link href={pageHref(page - 1)}>Zurück</Link>}
-          <span>Seite {page} von {lastPage}</span>
-          {page < lastPage && <Link href={pageHref(page + 1)}>Weiter</Link>}
+        {lastPage > 1 && <nav aria-label={t("Seiten im Zählerbestand", "Meter inventory pages")} className="inventory-pages">
+          {page > 1 && <Link href={pageHref(page - 1)}>{t("Zurück", "Previous")}</Link>}
+          <span>{t("Seite", "Page")} {page} {t("von", "of")} {lastPage}</span>
+          {page < lastPage && <Link href={pageHref(page + 1)}>{t("Weiter", "Next")}</Link>}
         </nav>}
-      </> : <p className="meta">Keine Zähler gefunden.</p>}
+      </> : <p className="meta">{t("Keine Zähler gefunden.", "No meters found.")}</p>}
     </section>
     <div className="setup-grid">
       {properties.length > 0 && <section id="neue-runde" className="panel">
-        <h2>Ableserunde erstellen</h2>
+        <h2>{t("Ableserunde erstellen", "Create reading round")}</h2>
         <form action="/api/round" method="post">
-          <label>Objekt<select name="property">
-            {properties.map((item) => <option key={item.property_number} value={item.property_number}>{item.name} · {item.total} Zähler</option>)}
+          <label>{t("Objekt", "Property")}<select name="property">
+            {properties.map((item) => <option key={item.property_number} value={item.property_number}>{item.name} · {item.total} {t("Zähler", "meters")}</option>)}
           </select></label>
-          <label>Titel<input name="title" placeholder="Jahresablesung" maxLength={120} required /></label>
-          <label>Ablesefrist<input type="date" name="due" min={day} required /></label>
-          <button>Runde erstellen</button>
+          <label>{t("Titel", "Title")}<input name="title" placeholder={t("Jahresablesung", "Annual reading")} maxLength={120} required /></label>
+          <label>{t("Ablesefrist", "Reading deadline")}<input type="date" name="due" min={day} required /></label>
+          <button>{t("Runde erstellen", "Create round")}</button>
         </form>
       </section>}
       {isAdmin && <section id="import" className="panel">
-        <h2>Zähler importieren</h2>
-        <p className="meta">VE-Zähler- oder Objektzähler-Export (CSV), bis 10 MB.</p>
+        <h2>{t("Zähler importieren", "Import meters")}</h2>
+        <p className="meta">{t("VE-Zähler- oder Objektzähler-Export (CSV), bis 10 MB.", "Unit or property meter export (CSV), up to 10 MB.")}</p>
         <form action="/api/import" method="post" encType="multipart/form-data">
-          <label>CSV-Datei<input type="file" name="file" accept=".csv,text/csv" required /></label>
-          <button>Importieren</button>
+          <label>{t("CSV-Datei", "CSV file")}<input type="file" name="file" accept=".csv,text/csv" required /></label>
+          <button>{t("Importieren", "Import")}</button>
         </form>
       </section>}
     </div>
