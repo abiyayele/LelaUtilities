@@ -1,0 +1,30 @@
+name: pimo-utility
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set the URL used by staff and readers}
+      READING_ORIGIN: ${READING_ORIGIN:-}
+      STAFF_PASSWORD: ${STAFF_PASSWORD:-}
+    volumes:
+      - utility-data:/data
+    ports:
+      - "127.0.0.1:${UTILITY_LOCAL_PORT:-13200}:3200"
+  edge:
+    profiles: [https]
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      UTILITY_HOST: ${UTILITY_HOST:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - app
+volumes:
+  utility-data:
+  caddy-data:

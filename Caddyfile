@@ -1,0 +1,6 @@
+{$UTILITY_HOST} {
+    encode zstd gzip
+    reverse_proxy app:3200 {
+        header_up X-Utility-Client {remote_host}
+    }
+}

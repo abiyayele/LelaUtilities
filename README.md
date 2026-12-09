@@ -1,130 +1,79 @@
-# LelaUtilities
+# PIMO Utility Reading
 
-A utility-meter reading app for property managers (PMs). PMs manage properties, units, and meters, kick off periodic "reading rounds," and send tenants a tokenized link to submit their own meter readings — no tenant account required. Readings can be entered manually or captured via camera photo with OCR auto-fill, and submissions work offline and sync automatically once connectivity returns.
+A NAS-hosted December pilot derived from LelaUtilities. The German staff portal imports VE-Zähler CSV exports, creates one reading round per property and generates a printable QR and link for each meter. Readers submit values or report an inaccessible meter without an account. Staff can track submissions, revoke or reissue open links, correct values with a recorded reason, and export a round as CSV.
 
-## How it works
+This branch runs on Next.js and Node 24, using a local SQLite database. The legacy Supabase migrations describe the original cloud app and are outside the pilot deployment. Staff sign in with individual local accounts. Employees can create reading rounds, manage QR links and export results. Administrators also manage accounts, import meters and correct submitted readings. The administrator's Teamkonten page shows the latest recorded staff actions.
 
-**Property manager side**
-1. Sign in via Supabase email auth (`/auth/login`).
-2. Add properties, units, and meters (electricity/gas/water/heat) from the dashboard.
-3. Start a reading round for a property — this generates one tokenized reading link per meter.
-4. Copy/send each tenant their link. Watch submissions land in real time on the property page.
+## Local development
 
-**Tenant side** (no login)
-1. Open the emailed/shared link at `/read/[token]`.
-2. Confirm the meter shown is theirs.
-3. Take a photo of the meter display — Google Cloud Vision OCR extracts the numeric reading automatically, or the tenant can type it manually.
-4. Submit. If offline, the reading (value + photo + geolocation) is queued in IndexedDB on-device and flushed automatically the next time the browser is online.
+Run Node 24. Install and start with `npm ci` and `npm run dev`. For a new database, provide `STAFF_PASSWORD` as a random one-time setup key of at least 20 characters. The default origin is `http://localhost:3200`. Set `DATABASE_PATH` to choose another data location.
 
-Reading links expire after 7 days and are single-use (`pending` → `submitted`).
+## Deploy from a Mac
 
-## Tech stack
+Use the Mac terminal to connect to the NAS with your existing SSH account. Confirm that Docker Compose works and check listener usage before choosing a public route.
 
-- **Next.js 16** (App Router, Turbopack, `proxy.ts` — the Next 16 successor to `middleware.ts`)
-- **React 19**
-- **Supabase** — Postgres + Auth + Storage + Realtime (`@supabase/ssr`, `@supabase/supabase-js`)
-- **Google Cloud Vision API** — `TEXT_DETECTION` for meter OCR
-- **Tailwind CSS 4**
-- **TypeScript**
-
-> This repo runs a newer Next.js release with API/convention changes from older docs and training data (e.g. `middleware.ts` → `proxy.ts`, `params`/`cookies()` are async). See `AGENTS.md` and `node_modules/next/dist/docs/` before making framework-level changes.
-
-## Project structure
-
-```
-src/
-  app/
-    (pm)/                    PM-only routes (auth-gated by proxy.ts)
-      layout.tsx             Nav shell + auth check
-      dashboard/             List/add properties
-      properties/[id]/       Units, meters, reading rounds for one property
-    auth/
-      login/                 Email sign-in
-      callback/               Supabase auth callback
-    read/[token]/             Public tenant reading flow (no auth)
-      page.tsx                Server-side token validation + meter lookup
-      MeterReadingFlow.tsx    Client flow: confirm → capture → review → submit
-    api/
-      ocr/                    Google Cloud Vision proxy + digit extraction
-      submit-reading/         Validates token, uploads photo, persists reading
-  components/                 PM dashboard forms/widgets (AddPropertyForm, RoundsList, etc.)
-  lib/
-    supabase/                 Browser + server (service role) Supabase clients
-    offlineQueue.ts           IndexedDB queue for offline reading submissions
-    types.ts                  Generated-style Supabase Database types
-  proxy.ts                    Auth-gating proxy (Next 16 middleware equivalent)
-supabase/migrations/
-  001_initial.sql             Schema (pms, properties, units, meters, reading_rounds, readings) + RLS
-  002_storage.sql              `meter-photos` storage bucket + public-read policy
+```sh
+ssh YOUR_NAS_USER@YOUR_NAS_HOST
+docker compose version
+docker ps --format '{{.Names}} {{.Ports}}'
 ```
 
-## Data model
+Copy or check out this branch in a new project directory on the NAS. In that directory create a local environment file. This generates a password without putting its value in shell history.
 
-| Table | Purpose |
-|---|---|
-| `pms` | One row per property manager (mirrors `auth.users`, auto-created via trigger on first login) |
-| `properties` | Owned by a PM (`owner_pm_id`) |
-| `units` | Belong to a property |
-| `meters` | `strom` / `gas` / `wasser` / `waerme`; attached to a unit or directly to a property |
-| `reading_rounds` | A batch of reading requests for a property (`active` / `completed`) |
-| `readings` | One per meter per round; carries the tokenized public link, expiry, status (`pending` / `submitted` / `expired`), value, and photo URL |
-
-Row Level Security scopes every table to the owning PM via `auth.uid()`. The tenant-facing routes (`/read/[token]`, `/api/ocr`, `/api/submit-reading`) use a Supabase **service role** client to bypass RLS, since tenants aren't authenticated — token validation (UUID format, expiry, single-use) is the access control for that path instead.
-
-## Getting started
-
-### Prerequisites
-- Node.js 20+
-- A [Supabase](https://supabase.com) project
-- A [Google Cloud](https://console.cloud.google.com) project with the **Cloud Vision API** enabled
-
-### Setup
-
-```bash
-npm install
-cp .env.local.example .env.local
+```sh
+umask 077
+cp -n .env.example .env
+if ! grep -Eq '^STAFF_PASSWORD=.{20,}$' .env; then
+  utility_password=$(openssl rand -hex 24)
+  printf 'APP_ORIGIN=http://localhost:13200\nUTILITY_LOCAL_PORT=13200\nSTAFF_PASSWORD=%s\n' "$utility_password" > .env
+  unset utility_password
+fi
+docker compose up -d --build app
+docker compose ps
 ```
 
-Fill in `.env.local`:
+For a private smoke test keep `APP_ORIGIN=http://localhost:13200`. Open a tunnel from your Mac with `ssh -N -L 13200:127.0.0.1:13200 YOUR_NAS_USER@YOUR_NAS_HOST` and visit `http://localhost:13200/login`. On the login page select **Erstes Administratorkonto einrichten**. Use the generated `STAFF_PASSWORD` from the NAS environment file as the setup key and choose a different personal password. For an existing pilot deployment, the previous shared password is the setup key. The setup page closes once the first admin is created and old shared-password sessions are ignored. Keep `STAFF_PASSWORD` only during initial setup. You can remove it from `.env` and recreate the app service once you have confirmed the new admin login.
 
+Open **Teamkonten** as an administrator to add individual staff. Give each employee their username and temporary password privately. First login requires a new password. Disabling an account, resetting its password, or changing its role revokes that account's existing sessions. For ongoing access, keep a second administrator account under the control of a separate authorized staff member.
+
+For reader access, set `APP_ORIGIN` to the final HTTPS URL before printing the QR sheets. If the NAS already has an HTTPS proxy, configure a route to the app through that proxy's reachable network and overwrite `X-Utility-Client` with the connecting client's address. Keep the underlying app port private. The included Caddy profile can provide HTTPS when ports 80 and 443 are available and public DNS and network routing point to this NAS. With that setup set `UTILITY_HOST` to the same hostname and run `docker compose --profile https up -d --build`. Check the health of the existing NAS services before enabling that profile.
+
+## First reading round
+
+1. Sign in, select the VE-Zähler CSV, and verify the imported counts. Re-imports update existing meter details and skip identical historical readings. A conflicting value for the same meter on the same day rolls back the import and identifies the record to review.
+2. Select a property, title and due date. Links close after the due date in Europe/Berlin time.
+3. Open the QR print view and use the browser to print or save a PDF. Share each code or its accompanying link with the intended recipient. A screenshot or PDF containing codes grants access to the relevant reading forms until submission, revocation or expiry.
+4. Scan one QR from a phone on mobile data. Check the meter number, submit a reading, verify it in the dashboard and export CSV before distributing the rest. Use a test property or test database when validating the flow.
+
+## Back up the database
+
+Make a database snapshot using SQLite's online copy operation. Keep the output in a restricted location because it contains meter data and active link tokens.
+
+```sh
+umask 077
+docker compose exec -T app node --input-type=module <<'JS'
+import { DatabaseSync } from 'node:sqlite';
+import { rmSync } from 'node:fs';
+const path = '/tmp/utility-backup.sqlite';
+rmSync(path, { force: true });
+const database = new DatabaseSync(process.env.DATABASE_PATH);
+database.prepare("VACUUM INTO ?").run(path);
+database.close();
+JS
+docker compose cp app:/tmp/utility-backup.sqlite "./utility-backup-$(date +%Y%m%d-%H%M%S).sqlite"
+docker compose exec -T app rm /tmp/utility-backup.sqlite
 ```
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
-GOOGLE_CLOUD_VISION_API_KEY=
-```
 
-Apply the database migrations (via the Supabase SQL editor or CLI):
+To rehearse recovery, start a separate local process with `DATABASE_PATH` pointing to a copy of the snapshot and verify meter and round counts. Keep backups out of Git. The pilot has manual entry and a German UI. Photo upload, OCR, offline capture, automated reminders, and provider integrations are outside this release.
 
-```bash
-supabase db push
-# or paste supabase/migrations/001_initial.sql then 002_storage.sql
-# into the Supabase project's SQL editor, in order
-```
+## Reader assignments and delivery
 
-Run the dev server:
+As an administrator, open **Ablesekontakte** to create contacts and assign a default contact to a property. Open an individual meter from **Zählerbestand** to override its assignment. In a reading round, **Versand vorbereiten** shows assigned and unassigned requests. Generate one list per contact, then copy its link or open the email draft. The email client handles sending. The existing per-meter QR workflow remains available.
 
-```bash
-npm run dev
-```
+Generated lists keep their assignments. To reassign a meter that is already on a list, update the assignment, revoke the existing list, and generate lists again. Revocation also invalidates the previous individual QR URLs for meters on that list, so reprint affected labels.
 
-Open [http://localhost:3200](http://localhost:3200). (Port 3200 is fixed in `package.json` since 3000 is commonly occupied by other local projects/containers on this machine.)
+Set `READING_ORIGIN` to an externally reachable HTTPS origin before sending links outside the network. The public proxy should route the reader pages (`/read/*` and `/reading-list/*`), `POST /api/submit`, and the required Next.js static assets, while staff workflows use `APP_ORIGIN`. Changing the environment value alone does not publish the app. Regenerate printed sheets after changing the reader origin.
 
-### Scripts
+## Meter details and reading history
 
-| Command | Purpose |
-|---|---|
-| `npm run dev` | Start the dev server (Turbopack) |
-| `npm run build` | Production build |
-| `npm run start` | Serve the production build |
-| `npm run lint` | ESLint |
-
-## Status
-
-- **Phase 1** — Auth, data model, PM dashboard, tokenized reader links.
-- **Phase 2** — Camera capture + OCR auto-fill, offline queue with auto-sync, realtime dashboard updates, photo storage.
-- No automated test suite yet.
-
-## Deployment
-
-Configured for [Vercel](https://vercel.com) (see `vercel.json`). Set the same environment variables from `.env.local` in the Vercel project settings before deploying.
+Select a meter number from the inventory. Imported readings, round submissions, and correction or reopening records are available there. Administrators can edit meter details. Later imports match the original CSV identity and preserve manually edited fields while still adding dated readings. To correct a submitted value or reopen an active request, use the actions in the reading round.

@@ -1,0 +1,271 @@
+import { randomBytes } from "node:crypto";
+import { db, transaction } from "@/lib/database";
+import {
+  audit, authenticate, bootstrapAllowed, canManageStaff, changeOwnPassword, createStaff,
+  logIn, logOut, manageStaff, origin, readingOrigin, setupKeyMatches, staffSession,
+} from "@/lib/auth";
+import { editMeter } from "@/lib/meter-details";
+import { assignReader, prepareLists, revokeList, saveReader } from "@/lib/readers";
+import { createMeter } from "@/lib/meter-create";
+import { dateIso, decimal, importMeters } from "@/lib/meter-import";
+import { requests, status, today, tokenPattern } from "@/lib/rounds";
+
+const token = () => randomBytes(32).toString("base64url");
+const redirect = (path: string) => Response.redirect(new URL(path, origin()), 303);
+const roundUrl = (round: number) => `/dashboard?round=${round}`;
+const maxRequestBytes = 12 * 1024 * 1024;
+const invalid = (message: string) => new Response(message, { status: 400 });
+const anonymousActions = new Set(["login", "setup", "submit"]);
+const adminActions = new Set(["import", "meter-create", "meter-edit", "reader-save", "reader-assign", "delivery-revoke", "reopen", "correct", "staff-create", "staff-manage"]);
+const denied = () => new Response("Keine Berechtigung", { status: 403 });
+const attempts = new Map<string, { count: number; until: number }>();
+
+function limited(key: string) {
+  const now = Date.now();
+  for (const [ip, entry] of attempts) if (entry.until <= now) attempts.delete(ip);
+  const entry = attempts.get(key) ?? { count: 0, until: now + 60_000 };
+  if (entry.count >= 8) return true;
+  if (attempts.size >= 1000 && !attempts.has(key)) return true;
+  attempts.set(key, { ...entry, count: entry.count + 1 });
+  return false;
+}
+
+type Context = { params: Promise<{ action: string }> };
+export async function POST(request: Request, { params }: Context) {
+  const { action } = await params;
+  const requestOrigin = request.headers.get("origin");
+  const allowedOrigin = action === "submit" && requestOrigin === readingOrigin() ? readingOrigin() : origin();
+  if (requestOrigin !== allowedOrigin) return new Response("Unzulässige Anfrage", { status: 403 });
+  const staff = anonymousActions.has(action) ? null : await staffSession();
+  if (!anonymousActions.has(action) && !staff) return redirect("/login");
+  if (staff?.must_change && !["password", "logout"].includes(action)) return redirect("/account");
+  if (adminActions.has(action) && !canManageStaff(staff)) return denied();
+  const length = Number(request.headers.get("content-length"));
+  if (!length || length > maxRequestBytes) return new Response("Datei zu groß", { status: 413 });
+
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return invalid("Ungültiges Formular");
+  }
+  const raw = (name: string) => String(form.get(name) ?? "");
+  const field = (name: string) => raw(name).trim();
+  const id = Number(field("id"));
+  const round = Number(field("round"));
+  const readingToken = field("token");
+  const listToken = field("list");
+  const readQuery = new URLSearchParams(tokenPattern.test(listToken) ? { list: listToken } : {});
+  try {
+    switch (action) {
+      case "login": {
+        const ip = request.headers.get("x-utility-client") ?? "local";
+        if (limited(ip)) return redirect("/login?error=1");
+        const account = await authenticate(field("username"), raw("password"));
+        if (!account || !await logIn(account.id, account.password_hash)) return redirect("/login?error=1");
+        attempts.delete(ip);
+        return redirect(account.must_change ? "/account" : "/dashboard");
+      }
+      case "setup": {
+        const ip = request.headers.get("x-utility-client") ?? "local";
+        if (limited(ip) || !bootstrapAllowed() || !setupKeyMatches(raw("setup_key"))) return redirect("/setup?error=1");
+        if (setupKeyMatches(raw("password"))) return invalid("Wählen Sie ein anderes Passwort als den Einrichtungsschlüssel.");
+        const account = await createStaff({ username: field("username"), name: field("name"), password: raw("password"), role: "admin" });
+        await logIn(account.id);
+        return redirect("/dashboard");
+      }
+      case "password":
+        if (!staff) return denied();
+        if (raw("password") !== raw("confirm")) return redirect("/account?error=" + encodeURIComponent("Die neuen Passwörter stimmen nicht überein."));
+        try {
+          await changeOwnPassword(staff, raw("current"), raw("password"));
+        } catch (error) {
+          return redirect("/account?error=" + encodeURIComponent(error instanceof Error && !("code" in error) ? error.message : "Passwortänderung fehlgeschlagen."));
+        }
+        return redirect("/login?changed=1");
+      case "staff-create":
+      case "staff-manage": {
+        if (!staff) return denied();
+        const role = field("role");
+        if (role !== "admin" && role !== "employee") return invalid("Ungültige Rolle.");
+        try {
+          if (action === "staff-create") {
+            await createStaff({ username: field("username"), name: field("name"), password: raw("password"), role, actor: staff.id });
+          } else {
+            await manageStaff(staff, id, field("operation"), role, raw("password"));
+          }
+        } catch (error) {
+          return redirect("/staff?error=" + encodeURIComponent(error instanceof Error && !("code" in error) ? error.message : "Kontoaktion fehlgeschlagen."));
+        }
+        return redirect("/staff?saved=1");
+      }
+      case "logout":
+        await logOut();
+        return redirect("/login");
+      case "meter-create": {
+        if (!staff) return denied();
+        try {
+          const created = createMeter({
+            property: field("property"), propertyNumber: field("propertyNumber"), propertyName: field("propertyName"),
+            scope: field("scope"), building: field("building"), unitNumber: field("unitNumber"), unitName: field("unitName"),
+            type: field("type"), number: field("number"), name: field("name"), location: field("location"),
+          }, staff.id);
+          const query = new URLSearchParams({ property: created.property, search: created.number, meterAdded: "1" });
+          return redirect(`/dashboard?${query}#zaehlerbestand`);
+        } catch (error) {
+          const query = new URLSearchParams({
+            property: field("property").slice(0, 120),
+            error: error instanceof Error && !("code" in error) ? error.message : "Zähler konnte nicht gespeichert werden.",
+          });
+          return redirect(`/meters/new?${query}`);
+        }
+      }
+      case "meter-edit":
+      case "reader-save":
+      case "reader-assign":
+      case "delivery-prepare":
+      case "delivery-revoke": {
+        if (!staff) return denied();
+        const target = action.startsWith("delivery-") ? `/rounds/${round}/delivery` :
+          id && action !== "reader-save" ? `/meters/${id}` : "/readers";
+        try {
+          if (action === "meter-edit") editMeter(id, {
+            building: field("building"), unit_number: field("unitNumber"), unit_name: field("unitName"),
+            type: field("type"), number: field("number"), name: field("name"), location: field("location"),
+          }, staff.id);
+          else if (action === "reader-save") saveReader(id, field("name"), field("email"), staff.id);
+          else if (action === "reader-assign") assignReader(field("property"), id, Number(field("reader")), staff.id);
+          else if (action === "delivery-revoke") {
+            if (field("confirm") !== "on") throw new Error("Bitte das Sperren bestätigen.");
+            revokeList(round, id, staff.id);
+          }
+          else prepareLists(round, staff.id);
+          return redirect(target + "?saved=1");
+        } catch (error) {
+          const message = error instanceof Error && !("code" in error) ? error.message : "Vorgang fehlgeschlagen.";
+          return redirect(target + "?" + new URLSearchParams({ error: message }));
+        }
+      }
+      case "import": {
+        if (!staff) return denied();
+        const file = form.get("file");
+        if (!(file instanceof File) || !file.size || file.size > 10 * 1024 * 1024) return invalid("Bitte eine CSV-Datei bis 10 MB auswählen.");
+        const { meters, added } = importMeters(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()),
+          (database, count) => audit(database, staff.id, "Zähler importiert", String(count)));
+        return redirect(`/dashboard?imported=${meters}&history=${added}`);
+      }
+      case "round": {
+        if (!staff) return denied();
+        const due = dateIso(field("due"));
+        const title = field("title");
+        const property = field("property");
+        if (!title || title.length > 120 || due < today()) return invalid("Bitte Titel und gültige Frist eingeben.");
+        const created = transaction((database) => {
+          const selected = database.prepare("SELECT id FROM meters WHERE property_number=?").all(property);
+          if (!selected.length) throw new Error("Für dieses Objekt wurden keine Zähler gefunden.");
+          const row = database.prepare("INSERT INTO rounds(title,due,property_number) VALUES (?,?,?) RETURNING id")
+            .get(title, due, property) as { id: number };
+          const add = database.prepare("INSERT INTO requests(round_id,meter_id,token) VALUES (?,?,?)");
+          for (const meter of selected) add.run(row.id, meter.id, token());
+          audit(database, staff.id, "Ableserunde erstellt", String(row.id));
+          return row.id;
+        });
+        return redirect(roundUrl(created));
+      }
+      case "submit": {
+        if (!tokenPattern.test(readingToken)) return invalid("Ungültiger Link");
+        const problem = field("problem");
+        if (problem && !["Zähler nicht zugänglich", "Zähler nicht auffindbar", "Anzeige nicht lesbar"].includes(problem)) {
+          return invalid("Ungültiger Grund");
+        }
+        const value = problem ? null : decimal(field("value"));
+        db().prepare(`
+          UPDATE requests SET value=?, problem=?, submitted_at=?
+          WHERE token=? AND submitted_at IS NULL AND revoked=0
+            AND round_id IN (SELECT id FROM rounds WHERE due>=?)
+        `).run(value, problem || null, new Date().toISOString(), readingToken, today());
+        return Response.redirect(new URL(`/read/${readingToken}${readQuery.size ? "?" + readQuery : ""}`, allowedOrigin), 303);
+      }
+      case "correct":
+      case "reopen": {
+        if (!staff) return denied();
+        const value = action === "reopen" ? null : decimal(field("value"));
+        const reason = field("reason");
+        if (!reason || reason.length > 300) return invalid("Bitte einen Korrekturgrund eingeben.");
+        transaction((database) => {
+          const old = database.prepare(`
+            SELECT q.value,q.problem,q.revoked,r.due FROM requests q JOIN rounds r ON r.id=q.round_id
+            WHERE q.id=? AND q.round_id=? AND q.submitted_at IS NOT NULL
+          `).get(id, round);
+          if (!old) throw new Error("Ablesung nicht gefunden.");
+          if (value === null && (String(old.due) < today() || old.revoked)) {
+            throw new Error("Die Frist ist abgelaufen oder der Ableselink ist gesperrt.");
+          }
+          const changedAt = new Date().toISOString();
+          database.prepare(`
+            INSERT INTO submission_changes(request_id,staff_id,old_value,old_problem,new_value,reason,changed_at)
+            VALUES (?,?,?,?,?,?,?)
+          `).run(id, staff.id, old.value, old.problem, value, reason, changedAt);
+          if (value === null) {
+            database.prepare("UPDATE requests SET value=NULL,problem=NULL,submitted_at=NULL WHERE id=?").run(id);
+          } else {
+            database.prepare("INSERT INTO corrections(request_id,old_value,new_value,reason,changed_at) VALUES (?,?,?,?,?)")
+              .run(id, old.value, value, reason, changedAt);
+            database.prepare("UPDATE requests SET value=?,problem=NULL WHERE id=?").run(value, id);
+          }
+          audit(database, staff.id, value === null ? "Ablesung erneut geöffnet" : "Zählerstand korrigiert", String(id));
+        });
+        return redirect(roundUrl(round));
+      }
+      case "reissue":
+      case "revoke":
+        if (!staff) return denied();
+        transaction((database) => {
+          const changed = action === "reissue"
+            ? database.prepare(`
+                UPDATE requests SET token=?,revoked=0 WHERE id=? AND round_id=? AND submitted_at IS NULL
+                  AND round_id IN (SELECT id FROM rounds WHERE due>=?)
+              `).run(token(), id, round, today())
+            : database.prepare("UPDATE requests SET revoked=1 WHERE id=? AND round_id=? AND submitted_at IS NULL AND revoked=0").run(id, round);
+          if (changed.changes) audit(database, staff.id, action === "reissue" ? "Ableselink neu erstellt" : "Ableselink gesperrt", String(id));
+        });
+        return redirect(roundUrl(round));
+      default:
+        return new Response(null, { status: 404 });
+    }
+  } catch (error) {
+    if (action === "submit" && tokenPattern.test(readingToken)) {
+      readQuery.set("error", "1");
+      return Response.redirect(new URL(`/read/${readingToken}?${readQuery}`, allowedOrigin), 303);
+    }
+    return invalid(error instanceof Error && !("code" in error) ? error.message : "Vorgang fehlgeschlagen.");
+  }
+}
+
+function csvCell(value: unknown) {
+  const text = String(value ?? "");
+  const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text;
+  return '"' + safe.replaceAll('"', '""') + '"';
+}
+
+export async function GET(request: Request, { params }: Context) {
+  if ((await params).action !== "export") return new Response(null, { status: 404 });
+  const staff = await staffSession();
+  if (!staff) return redirect("/login");
+  if (staff.must_change) return redirect("/account");
+  const round = Number(new URL(request.url).searchParams.get("round"));
+  if (!Number.isSafeInteger(round) || round <= 0) return invalid("Ungültige Runde");
+  const rows = requests(round);
+  if (!rows.length) return new Response(null, { status: 404 });
+  const result = [["Objektnummer", "Objekt", "Gebäude", "Einheit", "Zählerart", "Zählernummer", "Frist", "Status", "Stand", "Meldung", "Eingang", "Zählername"]];
+  for (const row of rows) result.push([
+    row.property_number, row.property_name, row.building, row.unit_number, row.type, row.number,
+    row.due, status(row), row.value?.replace(".", ",") ?? "", row.problem ?? "", row.submitted_at ?? "", row.name,
+  ]);
+  return new Response("\uFEFF" + result.map((row) => row.map(csvCell).join(";")).join("\r\n"), {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store",
+      "Content-Disposition": `attachment; filename="pimo-ableserunde-${round}.csv"`,
+    },
+  });
+}
