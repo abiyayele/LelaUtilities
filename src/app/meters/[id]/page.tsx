@@ -47,7 +47,7 @@ export default async function MeterPage({ params, searchParams }: Props) {
     {error && <p className="notice" role="alert">{error}</p>}
     {admin && <>
       <section className="panel">
-        <h2>Zähler bearbeiten</h2>
+        <div className="bar"><h2>Zähler bearbeiten</h2><Link href={`/data?scope=meter&key=${id}`}>Zähler löschen</Link></div>
         <form action="/api/meter-edit" method="post">
           <input type="hidden" name="id" value={id} />
           <div className="meter-form-grid">

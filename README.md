@@ -77,3 +77,9 @@ Set `READING_ORIGIN` to an externally reachable HTTPS origin before sending link
 ## Meter details and reading history
 
 Select a meter number from the inventory. Imported readings, round submissions, and correction or reopening records are available there. Administrators can edit meter details. Later imports match the original CSV identity and preserve manually edited fields while still adding dated readings. To correct a submitted value or reopen an active request, use the actions in the reading round.
+
+## Remove test data
+
+An administrator can remove individual reading rounds from the dashboard. Removed rounds are excluded from the dashboard, exports and reader access. Restore one under **Entfernte Runden** to recover the existing links and requests, subject to the original deadline. A removed round can also be deleted from **Datenverwaltung**.
+
+Use **Datenverwaltung** to clear the meter inventory or just the imported historical readings. Individual meters, property inventory and contacts can be selected from their respective pages. Before deleting, review the affected records and type **LÖSCHEN**. The app verifies a full SQLite snapshot in `/data/backups/before-removal-…/database.sqlite` on the NAS data volume before committing the change. Copy an individual snapshot out of the volume when needed using `docker compose cp app:/data/backups/<backup-directory>/database.sqlite ./database.sqlite`. A full database restore also rolls back changes made after that snapshot.

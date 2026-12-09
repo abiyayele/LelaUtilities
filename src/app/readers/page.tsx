@@ -51,6 +51,7 @@ export default async function Readers({ searchParams }: { searchParams: Promise<
           <label>Name<input name="name" maxLength={160} defaultValue={contact.name} required /></label>
           <label>E-Mail (optional)<input name="email" type="email" maxLength={254} defaultValue={contact.email} /></label>
           <button>Änderungen speichern</button>
+          <Link href={`/data?scope=reader&key=${contact.id}`}>Kontakt löschen</Link>
         </form>
       </details>)}
     </section>}

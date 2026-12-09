@@ -122,7 +122,7 @@ export default async function Dashboard({ searchParams }: {
         <a href="/dashboard">Übersicht</a>
         <a href="#ableserunden">Ableserunden</a>
         <a href="#zaehlerbestand">Zählerbestand</a>
-        {isAdmin && <><a href="#import">CSV-Import</a><Link href="/readers">Ablesekontakte</Link><Link href="/staff">Teamkonten</Link></>}
+        {isAdmin && <><a href="#import">CSV-Import</a><Link href="/readers">Ablesekontakte</Link><Link href="/staff">Teamkonten</Link><Link href="/data">Datenverwaltung</Link></>}
         <Link href="/account">Mein Konto</Link>
       </nav>
       <div className="staff-identity">
@@ -245,6 +245,7 @@ export default async function Dashboard({ searchParams }: {
             <input type="hidden" name="round" value={entry.id} />
             <span>{entry.title} · {entry.property_number} · entfernt am {formatTime.format(new Date(entry.removed_at))}</span>
             <button className="secondary">Wiederherstellen</button>
+            <Link href={`/data?scope=round&key=${entry.id}`}>Endgültig löschen</Link>
           </form>)}
           <p className="meta">Beim Wiederherstellen gelten die ursprünglichen Ablesefristen und Links.</p>
         </details>}
@@ -311,6 +312,7 @@ export default async function Dashboard({ searchParams }: {
         {isAdmin && <Link className="button" href={property ? `/meters/new?${new URLSearchParams({ property: property.property_number })}` : "/meters/new"}>
           + Zähler hinzufügen
         </Link>}
+        {isAdmin && property && <Link href={`/data?${new URLSearchParams({ scope: "property", key: property.property_number })}`}>Objektbestand löschen</Link>}
       </div>
       {query.meterAdded === "1" && <p className="notice" role="status">Zähler gespeichert.</p>}
       <form className="filter-bar" action="/dashboard#zaehlerbestand" method="get">
