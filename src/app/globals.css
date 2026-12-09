@@ -88,7 +88,7 @@ summary { cursor: pointer; }
 .metric { border: 1px solid #dfe7f3; padding: .8rem 1rem; }
 .metric dt { color: #415673; }
 .metric dd { font-size: clamp(1.55rem, 3vw, 2rem); }
-.overview-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); align-items: start; gap: 1rem; margin-top: 1rem; }
+.overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 1rem; margin-top: 1rem; }
 .overview-grid > section { margin: 0; min-width: 0; }
 .panel { border: 1px solid #dfe7f3; box-shadow: 0 3px 12px #263b600a; }
 .round-spotlight { padding: clamp(1.1rem, 2.5vw, 1.6rem); color: #fff; background: linear-gradient(120deg, #162e59 30%, #254e98 100%); border-radius: .85rem; }
@@ -105,11 +105,13 @@ summary { cursor: pointer; }
 .staff-main .spotlight-actions .button { background: #fff; color: #173a78; }
 .staff-main .spotlight-actions .button:hover { background: #e6efff; }
 .staff-main .spotlight-secondary { color: #fff; text-underline-offset: .2em; font-weight: 700; }
-.attention-metrics { display: flex; flex-wrap: wrap; gap: .65rem; }
-.attention-metrics div { min-width: 7rem; background: #fff5e7; color: #734516; padding: .65rem; border-radius: .45rem; }
+.attention-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.attention-metrics div { background: #f0f4fb; color: #415673; padding: .65rem; border-radius: .45rem; }
+.attention-metrics div[data-active="true"] { background: #fff5e7; color: #734516; }
 .attention-metrics strong { display: block; font-size: 1.4rem; }
 .attention-metrics span { font-size: .86rem; }
-.attention-clear { color: #135843; margin: 0; }
+.attention-clear { color: #135843; margin: .85rem 0 0; }
+.attention-list { max-height: 7rem; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; padding-right: .4rem; }
 .recent-panel h2 { margin-bottom: .45rem; }
 .recent-panel > .meta { margin: 0; }
 .sidebar nav a[aria-current] { background: #243855; box-shadow: inset 3px 0 #83adff; font-weight: 700; }

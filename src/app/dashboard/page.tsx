@@ -114,12 +114,11 @@ export default async function Dashboard({ searchParams }: {
     WHERE q.submitted_at IS NOT NULL AND q.round_id NOT IN (SELECT round_id FROM removed_rounds) ORDER BY q.submitted_at DESC, q.id DESC LIMIT 5
   `).all() as RecentReading[];
   const flagged = rounds.filter((entry) => entry.overdue || entry.issues || entry.revoked)
-    .sort((a, b) => b.overdue - a.overdue || b.issues - a.issues).slice(0, 4);
+    .sort((a, b) => b.overdue - a.overdue || b.issues - a.issues);
   const completed = rounds.reduce((sum, item) => sum + item.completed, 0);
   const visibleRows = query.state ? rows.filter((row) => status(row) === query.state) : rows;
 
   const selectedSection = round ? "rounds" : query.property || query.search || query.page ? "meters" : "overview";
-  const outstanding = overdue + issues;
 
   return <div className="staff-shell" lang={language}>
     <aside className="sidebar">
@@ -197,11 +196,11 @@ export default async function Dashboard({ searchParams }: {
         </section>
         <section className="panel attention-panel">
           <h2>{t("Handlungsbedarf", "Needs attention")}</h2>
-          {outstanding > 0 && <div className="attention-metrics">
-            {overdue > 0 && <div><strong>{overdue}</strong><span>{t("Überfällig", "Overdue")}</span></div>}
-            {issues > 0 && <div><strong>{issues}</strong><span>{t("Nicht ablesbar", "Could not read")}</span></div>}
-          </div>}
-          {flagged.length ? <ul className="activity-list">
+          <div className="attention-metrics">
+            <div data-active={overdue > 0}><strong>{formatCount.format(overdue)}</strong><span>{t("Überfällig", "Overdue")}</span></div>
+            <div data-active={issues > 0}><strong>{formatCount.format(issues)}</strong><span>{t("Nicht ablesbar", "Unreadable")}</span></div>
+          </div>
+          {flagged.length ? <ul className="activity-list attention-list" tabIndex={0} aria-label={t("Ableserunden mit Handlungsbedarf", "Reading rounds that need attention")}>
             {flagged.map((entry) => <li key={entry.id}>
               <Link href={`/dashboard?round=${entry.id}#rundendetails`}>{entry.title}</Link>
               <small>{[entry.overdue && `${entry.overdue} ${t("überfällig", "overdue")}`, entry.issues && `${entry.issues} ${t("nicht ablesbar", "unreadable")}`, entry.revoked && `${entry.revoked} ${t("gesperrt", "links disabled")}`].filter(Boolean).join(" · ")}</small>
