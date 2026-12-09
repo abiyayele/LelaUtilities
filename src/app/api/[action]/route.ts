@@ -5,7 +5,7 @@ import {
   logIn, logOut, manageStaff, origin, readingOrigin, setupKeyMatches, staffSession,
 } from "@/lib/auth";
 import { editMeter } from "@/lib/meter-details";
-import { assignReader, prepareLists, revokeList, saveReader } from "@/lib/readers";
+import { assignReader, importReaders, prepareLists, revokeList, saveReader } from "@/lib/readers";
 import { createMeter } from "@/lib/meter-create";
 import { dateIso, decimal, importMeters } from "@/lib/meter-import";
 import { requests, status, today, tokenPattern } from "@/lib/rounds";
@@ -16,7 +16,7 @@ const roundUrl = (round: number) => `/dashboard?round=${round}`;
 const maxRequestBytes = 12 * 1024 * 1024;
 const invalid = (message: string) => new Response(message, { status: 400 });
 const anonymousActions = new Set(["login", "setup", "submit"]);
-const adminActions = new Set(["import", "meter-create", "meter-edit", "reader-save", "reader-assign", "delivery-revoke", "reopen", "correct", "staff-create", "staff-manage"]);
+const adminActions = new Set(["import", "meter-create", "meter-edit", "reader-import", "reader-save", "reader-assign", "delivery-revoke", "reopen", "correct", "staff-create", "staff-manage"]);
 const denied = () => new Response("Keine Berechtigung", { status: 403 });
 const attempts = new Map<string, { count: number; until: number }>();
 
@@ -118,6 +118,22 @@ export async function POST(request: Request, { params }: Context) {
             error: error instanceof Error && !("code" in error) ? error.message : "Zähler konnte nicht gespeichert werden.",
           });
           return redirect(`/meters/new?${query}`);
+        }
+      }
+      case "reader-import": {
+        if (!staff) return denied();
+        try {
+          const file = form.get("file");
+          if (!(file instanceof File) || !file.size || file.size > 2 * 1024 * 1024) {
+            throw new Error("Bitte eine CSV-Datei bis 2 MB auswählen.");
+          }
+          const csv = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+          const { added, skipped } = importReaders(csv, staff.id);
+          return redirect(`/readers?added=${added}&skipped=${skipped}#kontakt-import`);
+        } catch (error) {
+          const message = error instanceof TypeError ? "Bitte speichern Sie die CSV-Datei als UTF-8." :
+            error instanceof Error && !("code" in error) ? error.message : "Kontaktimport fehlgeschlagen.";
+          return redirect("/readers?" + new URLSearchParams({ error: message }) + "#kontakt-import");
         }
       }
       case "meter-edit":

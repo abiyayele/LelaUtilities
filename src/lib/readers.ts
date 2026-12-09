@@ -1,3 +1,4 @@
+import { parse } from "csv-parse/sync";
 import { randomBytes } from "node:crypto";
 import { audit } from "./auth";
 import { db, transaction } from "./database";
@@ -8,16 +9,73 @@ export function readers() {
   return db().prepare("SELECT id,name,email FROM readers ORDER BY name,id").all() as Reader[];
 }
 
-export function saveReader(id: number, name: string, email: string, actor: number) {
+function validateReader(name: string, email: string) {
   if (!name || name.length > 160 || email.length > 254 || (email && !/^[^\s@,;:?&#%]+@[^\s@,;:?&#%]+\.[^\s@,;:?&#%]+$/.test(email))) {
     throw new Error("Bitte einen Namen und eine gültige E-Mail-Adresse eingeben.");
   }
+}
+
+export function saveReader(id: number, name: string, email: string, actor: number) {
+  validateReader(name, email);
   transaction((database) => {
     const result = id
       ? database.prepare("UPDATE readers SET name=?,email=? WHERE id=? RETURNING id").get(name, email, id)
       : database.prepare("INSERT INTO readers(name,email) VALUES (?,?) RETURNING id").get(name, email);
     if (!result) throw new Error("Kontakt nicht gefunden.");
     audit(database, actor, id ? "Ablesekontakt bearbeitet" : "Ablesekontakt angelegt", String(result.id));
+  });
+}
+
+export function importReaders(csv: string, actor: number) {
+  const header = csv.trimStart().split(/\r?\n/, 1)[0];
+  const delimiter = header.includes(";") ? ";" : ",";
+  let rows: { name: string; email?: string }[];
+  try {
+    rows = parse(csv, {
+      bom: true, delimiter, trim: true, skip_empty_lines: true,
+      columns(headers: string[]) {
+        const fields = headers.map((field) => field.toLowerCase() === "e-mail" ? "email" : field.toLowerCase());
+        if (!fields.includes("name") || new Set(fields).size !== fields.length ||
+            fields.some((field) => field !== "name" && field !== "email")) {
+          throw new Error("Die CSV benötigt die Spalte Name und optional E-Mail.");
+        }
+        return fields;
+      },
+    });
+  } catch (error) {
+    if (error instanceof Error && !("code" in error)) throw error;
+    throw new Error("Die CSV-Struktur ist ungültig. Bitte verwenden Sie die Vorlage.");
+  }
+  if (!rows.length) throw new Error("Die Datei enthält keine Kontakte.");
+  for (const [index, row] of rows.entries()) {
+    try {
+      validateReader(row.name, row.email ?? "");
+    } catch (error) {
+      throw new Error(`Datensatz ${index + 1}: ${error instanceof Error ? error.message : "Ungültiger Kontakt"}`);
+    }
+  }
+
+  return transaction((database) => {
+    const existing = readers();
+    const names = new Set(existing.map((reader) => reader.name.trim().toLowerCase()));
+    const withoutEmail = new Set(existing.filter((reader) => !reader.email.trim()).map((reader) => reader.name.trim().toLowerCase()));
+    const emails = new Set(existing.map((reader) => reader.email.trim().toLowerCase()).filter(Boolean));
+    const insert = database.prepare("INSERT INTO readers(name,email) VALUES (?,?)");
+    let added = 0;
+    for (const row of rows) {
+      const email = row.email ?? "";
+      const nameKey = row.name.toLowerCase();
+      const emailKey = email.toLowerCase();
+      if (email ? emails.has(emailKey) || withoutEmail.has(nameKey) : names.has(nameKey)) continue;
+      insert.run(row.name, email);
+      names.add(nameKey);
+      if (email) emails.add(emailKey);
+      else withoutEmail.add(nameKey);
+      added++;
+    }
+    const skipped = rows.length - added;
+    if (added) audit(database, actor, "Ablesekontakte importiert", String(added));
+    return { added, skipped };
   });
 }
 

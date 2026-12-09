@@ -4,12 +4,12 @@ import { canManageStaff, staffSession } from "@/lib/auth";
 import { db } from "@/lib/database";
 import { readers } from "@/lib/readers";
 
-export default async function Readers({ searchParams }: { searchParams: Promise<{ error?: string; saved?: string }> }) {
+export default async function Readers({ searchParams }: { searchParams: Promise<{ error?: string; saved?: string; added?: string; skipped?: string }> }) {
   const staff = await staffSession();
   if (!staff) redirect("/login");
   if (staff.must_change) redirect("/account");
   if (!canManageStaff(staff)) redirect("/dashboard");
-  const { saved, error } = await searchParams;
+  const { saved, error, added, skipped } = await searchParams;
   const contacts = readers();
   const properties = db().prepare(`
     SELECT m.property_number AS number,MAX(m.property_name) AS name,p.reader_id
@@ -28,6 +28,18 @@ export default async function Readers({ searchParams }: { searchParams: Promise<
         <label>Name<input name="name" maxLength={160} required /></label>
         <label>E-Mail (optional)<input name="email" type="email" maxLength={254} /></label>
         <button>Kontakt speichern</button>
+      </form>
+    </section>
+    <section className="panel" id="kontakt-import">
+      <div className="bar">
+        <h2>Kontakte per CSV importieren</h2>
+        <a href="/pimo-ablesekontakte-vorlage.csv" download>CSV-Vorlage herunterladen</a>
+      </div>
+      <p className="meta">UTF-8-CSV mit Name und optional E-Mail, bis 2 MB. Erkannte Kontakte werden übersprungen.</p>
+      {added !== undefined && <p className="notice" role="status">{Number(added)} hinzugefügt · {Number(skipped)} übersprungen</p>}
+      <form className="team-create" action="/api/reader-import" method="post" encType="multipart/form-data">
+        <label>Kontaktdatei<input name="file" type="file" accept=".csv,text/csv" required /></label>
+        <button>Kontakte importieren</button>
       </form>
     </section>
     {contacts.length > 0 && <section className="panel">
