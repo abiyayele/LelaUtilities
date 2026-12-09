@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { db } from "@/lib/database";
-import { requestForToken, today, tokenPattern } from "@/lib/rounds";
+import { readingProblems, requestForToken, today, tokenPattern } from "@/lib/rounds";
 
 export const dynamic = "force-dynamic";
 
@@ -20,26 +20,30 @@ export default async function ReadPage({
     <h1>Zählerstand melden</h1>
     {listLink && <p><Link href={`/reading-list/${list}`}>← Zur Ableseliste</Link></p>}
     {!open ? <p className="notice">
-      {reading?.submitted_at ? "Ihre Meldung ist eingegangen. Vielen Dank!" :
+      {reading?.submitted_at ? (reading.problem
+        ? `Ihr Hinweis wurde gespeichert: ${reading.problem}. Vielen Dank!`
+        : "Ihr Zählerstand wurde gespeichert. Vielen Dank!") :
         "Dieser Link ist ungültig oder abgelaufen. Bitte wenden Sie sich an Ihre Hausverwaltung."}
     </p> : <>
       <p>{[reading.property_name, reading.unit_name || reading.unit_number].filter(Boolean).join(" · ")}</p>
       <p className="meta">{[reading.type, reading.name, reading.location].filter(Boolean).join(" · ")}</p>
       <p>Zählernummer <strong>{reading.number}</strong></p>
-      {error && <p className="notice" role="alert">Bitte geben Sie einen gültigen Zählerstand ohne Tausendertrennzeichen ein.</p>}
+      {error && error !== "reason" && <p className="notice" role="alert">Bitte geben Sie einen gültigen Zählerstand ohne Tausendertrennzeichen ein.</p>}
       <form method="post" action="/api/submit">
         <input type="hidden" name="token" value={token} />
         {listLink && <input type="hidden" name="list" value={list} />}
         <label>Zählerstand<input name="value" inputMode="decimal" placeholder="z. B. 1234,56" maxLength={22} required /></label>
         <button>Stand absenden</button>
       </form>
-      <details>
+      <details open={error === "reason" || undefined}>
         <summary>Zähler kann nicht abgelesen werden</summary>
         <form method="post" action="/api/submit">
           <input type="hidden" name="token" value={token} />
         {listLink && <input type="hidden" name="list" value={list} />}
-          <label>Grund<select name="problem" required>
-            <option>Zähler nicht zugänglich</option><option>Zähler nicht auffindbar</option><option>Anzeige nicht lesbar</option>
+          {error === "reason" && <p className="notice" role="alert">Bitte wählen Sie einen Grund aus und senden Sie den Hinweis erneut.</p>}
+          <label>Grund<select name="problem" defaultValue="" required>
+            <option value="" disabled>Grund auswählen</option>
+            {readingProblems.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
           </select></label>
           <button>Meldung absenden</button>
         </form>

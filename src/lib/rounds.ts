@@ -1,6 +1,16 @@
 import { audit } from "./auth";
 import { db, transaction } from "./database";
 
+export const readingProblems = [
+  { code: "inaccessible", label: "Zähler nicht zugänglich" },
+  { code: "not_found", label: "Zähler nicht auffindbar" },
+  { code: "unreadable_display", label: "Anzeige nicht lesbar" },
+] as const;
+
+export function readingProblemLabel(value: string) {
+  return readingProblems.find(({ code, label }) => value === code || value === label)?.label;
+}
+
 export const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 
 export const today = () => new Intl.DateTimeFormat("sv-SE", {

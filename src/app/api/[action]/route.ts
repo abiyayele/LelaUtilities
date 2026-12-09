@@ -9,7 +9,7 @@ import { editMeter } from "@/lib/meter-details";
 import { assignReader, importReaders, prepareLists, revokeList, saveReader } from "@/lib/readers";
 import { createMeter } from "@/lib/meter-create";
 import { dateIso, decimal, importMeters } from "@/lib/meter-import";
-import { activeRound, requests, setRoundRemoved, status, today, tokenPattern } from "@/lib/rounds";
+import { activeRound, readingProblemLabel, requests, setRoundRemoved, status, today, tokenPattern } from "@/lib/rounds";
 
 const token = () => randomBytes(32).toString("base64url");
 const redirect = (path: string) => Response.redirect(new URL(path, origin()), 303);
@@ -214,9 +214,11 @@ export async function POST(request: Request, { params }: Context) {
       }
       case "submit": {
         if (!tokenPattern.test(readingToken)) return invalid("Ungültiger Link");
-        const problem = field("problem");
-        if (problem && !["Zähler nicht zugänglich", "Zähler nicht auffindbar", "Anzeige nicht lesbar"].includes(problem)) {
-          return invalid("Ungültiger Grund");
+        const reason = field("problem");
+        const problem = readingProblemLabel(reason);
+        if (form.has("problem") && !problem) {
+          readQuery.set("error", "reason");
+          return Response.redirect(new URL(`/read/${readingToken}?${readQuery}`, allowedOrigin), 303);
         }
         const value = problem ? null : decimal(field("value"));
         db().prepare(`
