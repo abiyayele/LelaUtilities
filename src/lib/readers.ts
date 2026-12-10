@@ -2,7 +2,7 @@ import { parse } from "csv-parse/sync";
 import { randomBytes } from "node:crypto";
 import { audit } from "./auth";
 import { db, transaction } from "./database";
-import { activeRound, today } from "./rounds";
+import { activeRound, status, today } from "./rounds";
 
 export type Reader = { id: number; name: string; email: string };
 export function readers() {
@@ -100,15 +100,19 @@ export function assignReader(property: string, meter: number, reader: number, ac
 }
 
 export type DeliveryRow = {
-  id: number; number: string; name: string; location: string; unit_name: string; unit_number: string;
-  reader_id: number | null; reader_name: string | null; token: string | null;
+  id: number; meter_id: number; number: string; name: string; location: string; unit_name: string; unit_number: string;
+  reader_id: number | null; reader_name: string | null; reader_email: string | null; token: string | null;
+  due: string; problem: string | null; submitted_at: string | null; revoked: number;
 };
 
 export function deliveryRows(round: number) {
   return db().prepare(`
-    SELECT q.id,m.number,m.name,m.location,m.unit_name,m.unit_number,
-           COALESCE(l.reader_id,d.id) AS reader_id, COALESCE(l.name,d.name) AS reader_name, l.token
+    SELECT q.id,q.meter_id,q.problem,q.submitted_at,q.revoked,r.due,
+           m.number,m.name,m.location,m.unit_name,m.unit_number,
+           COALESCE(l.reader_id,d.id) AS reader_id, COALESCE(l.name,d.name) AS reader_name,
+           COALESCE(l.email,d.email) AS reader_email, l.token
     FROM requests q
+    JOIN rounds r ON r.id=q.round_id
     JOIN meters m ON m.id=q.meter_id
     LEFT JOIN meter_readers mr ON mr.meter_id=m.id
     LEFT JOIN property_readers pr ON pr.property_number=m.property_number
@@ -123,7 +127,8 @@ export function prepareLists(round: number, actor: number) {
   transaction((database) => {
     const record = activeRound(round);
     if (!record) throw new Error("Ableserunde nicht gefunden.");
-    if (String(record.due) < today()) throw new Error("Die Ablesefrist ist abgelaufen.");
+    const day = today();
+    if (record.due < day) throw new Error("Die Ablesefrist ist abgelaufen.");
     const ensure = database.prepare(`
       INSERT INTO reading_lists(round_id,reader_id,token,name,email)
       SELECT ?,id,?,name,email FROM readers WHERE id=?
@@ -133,7 +138,7 @@ export function prepareLists(round: number, actor: number) {
       INSERT INTO reading_list_requests(request_id,list_id)
       SELECT ?,id FROM reading_lists WHERE round_id=? AND reader_id=?
     `);
-    const rows = deliveryRows(round).filter((row) => row.reader_id && !row.token);
+    const rows = deliveryRows(round).filter((row) => row.reader_id && !row.token && status(row, day) === "Offen");
     for (const row of rows) {
       ensure.run(round, randomBytes(32).toString("base64url"), row.reader_id);
       add.run(row.id, round, row.reader_id);

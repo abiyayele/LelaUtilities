@@ -42,11 +42,11 @@ export function requestForToken(token: string) {
   return db().prepare(details + " WHERE q.token=?").get(token) as ReadingRequest | undefined;
 }
 
-export function status(row: ReadingRequest) {
+export function status(row: Pick<ReadingRequest, "problem" | "submitted_at" | "revoked" | "due">, day?: string) {
   if (row.problem) return "Nicht ablesbar";
   if (row.submitted_at) return "Erledigt";
   if (row.revoked) return "Gesperrt";
-  return row.due < today() ? "Überfällig" : "Offen";
+  return row.due < (day ?? today()) ? "Überfällig" : "Offen";
 }
 
 export function activeRound(id: number) {
