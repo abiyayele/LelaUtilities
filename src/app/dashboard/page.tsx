@@ -6,11 +6,13 @@ import { redirect } from "next/navigation";
 import QRCode from "qrcode";
 import { canManageStaff, readingOrigin, roleLabel, staffSession } from "@/lib/auth";
 import { db } from "@/lib/database";
+import { deliveryRows, readers } from "@/lib/readers";
 import { requests, status, today } from "@/lib/rounds";
+import RoundForm from "./round-form";
 import Sidebar from "./sidebar";
 
 type Round = { id: number; title: string; due: string; property_number: string };
-type Property = { property_number: string; name: string; total: number };
+type Property = { property_number: string; name: string; total: number; reader_id: number | null };
 type RoundSummary = Round & {
   property_name: string; total: number; completed: number; issues: number; open: number; overdue: number; revoked: number;
 };
@@ -39,8 +41,9 @@ export default async function Dashboard({ searchParams }: {
   const query = await searchParams;
   const database = db();
   const properties = database.prepare(`
-    SELECT property_number, MAX(property_name) AS name, COUNT(*) AS total
-    FROM meters GROUP BY property_number ORDER BY name
+    SELECT m.property_number, MAX(m.property_name) AS name, COUNT(*) AS total, p.reader_id
+    FROM meters m LEFT JOIN property_readers p ON p.property_number=m.property_number
+    GROUP BY m.property_number,p.reader_id ORDER BY name
   `).all() as Property[];
   const day = today();
   const rounds = database.prepare(`
@@ -123,6 +126,7 @@ export default async function Dashboard({ searchParams }: {
     .sort((a, b) => b.overdue - a.overdue || b.issues - a.issues);
   const completed = rounds.reduce((sum, item) => sum + item.completed, 0);
   const visibleRows = query.state ? rows.filter((row) => status(row) === query.state) : rows;
+  const roundReaders = new Map((round ? deliveryRows(round.id) : []).map((row) => [row.id, row]));
 
   const selectedSection = round ? "rounds" : query.property || query.search || query.page ? "meters" : "overview";
 
@@ -273,14 +277,16 @@ export default async function Dashboard({ searchParams }: {
         <button className="secondary">{t("Filtern", "Filter")}</button>
       </form>
       <div className="table"><table>
-        <thead><tr><th>{t("Zähler", "Meter")}</th><th>{t("Einheit", "Unit")}</th><th>Status</th><th>{t("Stand", "Reading")}</th><th>{t("Aktionen", "Actions")}</th></tr></thead>
+        <thead><tr><th>{t("Zähler", "Meter")}</th><th>{t("Einheit", "Unit")}</th><th>{t("Ablesekontakt", "Reader")}</th><th>Status</th><th>{t("Stand", "Reading")}</th><th>{t("Aktionen", "Actions")}</th></tr></thead>
         <tbody>{visibleRows.map((row) => {
           const state = status(row);
+          const reader = roundReaders.get(row.id);
           return <tr key={row.id}>
             <td>{row.type}<br /><Link href={`/meters/${row.meter_id}`}>{row.number}</Link>{row.register && <small className="muted-block">{row.register}</small>}</td>
             <td>{row.unit_name || row.unit_number || (row.register ? t("Objektzähler", "Property meter") : "–")}</td>
+            <td>{reader?.reader_name ?? t("Nicht zugewiesen", "Unassigned")}{reader?.reader_email && <small className="muted-block">{reader.reader_email}</small>}</td>
             <td><span className="status-pill" data-state={state}>{readingLabel(state, language)}</span>{row.problem && <small className="muted-block">{readingLabel(row.problem, language)}</small>}</td>
-            <td>{row.value ?? "–"}{row.previous !== null && <><br /><small>{t("Historisch", "Previous")} {row.previous}{row.value !== null && Number(row.value) < Number(row.previous) ? t(" · Stand gesunken", " · Reading decreased") : ""}</small></>}</td>
+            <td>{row.value ?? "–"}{row.reading_date && <small className="muted-block">{dateLabel(row.reading_date)}</small>}{row.previous !== null && <small className="muted-block">{t("Historisch", "Previous")} {row.previous}{row.value !== null && Number(row.value) < Number(row.previous) ? t(" · Stand gesunken", " · Reading decreased") : ""}</small>}</td>
             <td>
               {state === "Offen" && <a href={`/read/${row.token}?lang=${language}`}>{t("Ableselink", "Reading link")}</a>}
               {!row.submitted_at && row.due >= today() && <details>
@@ -344,14 +350,13 @@ export default async function Dashboard({ searchParams }: {
     <div className="setup-grid">
       {properties.length > 0 && <section id="neue-runde" className="panel">
         <h2>{t("Ableserunde erstellen", "Create reading round")}</h2>
-        <form action="/api/round" method="post">
-          <label>{t("Objekt", "Property")}<select name="property">
-            {properties.map((item) => <option key={item.property_number} value={item.property_number}>{item.name} · {item.total} {t("Zähler", "meters")}</option>)}
-          </select></label>
-          <label>{t("Titel", "Title")}<input name="title" placeholder={t("Jahresablesung", "Annual reading")} maxLength={120} required /></label>
-          <label>{t("Ablesefrist", "Reading deadline")}<input type="date" name="due" min={day} required /></label>
-          <button>{t("Runde erstellen", "Create round")}</button>
-        </form>
+        <RoundForm
+          properties={properties.map((item) => ({ ...item }))}
+          contacts={readers().map((contact) => ({ ...contact }))}
+          initialProperty={property?.property_number ?? properties[0].property_number}
+          day={day}
+          language={language}
+        />
       </section>}
       {isAdmin && <section id="import" className="panel">
         <h2>{t("Zähler importieren", "Import meters")}</h2>

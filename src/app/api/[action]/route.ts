@@ -11,7 +11,7 @@ import { editMeter } from "@/lib/meter-details";
 import { assignReader, importReaders, prepareLists, revokeList, saveReader } from "@/lib/readers";
 import { createMeter } from "@/lib/meter-create";
 import { dateIso, decimal, importMeters } from "@/lib/meter-import";
-import { activeRound, readingProblemLabel, requests, setRoundRemoved, status, today, tokenPattern } from "@/lib/rounds";
+import { activeRound, readingProblemLabel, readingProblemMaxLength, requests, setRoundRemoved, status, today, tokenPattern } from "@/lib/rounds";
 
 const token = () => randomBytes(32).toString("base64url");
 const redirect = (path: string) => Response.redirect(new URL(path, origin()), 303);
@@ -211,12 +211,17 @@ export async function POST(request: Request, { params }: Context) {
         const due = dateIso(field("due"));
         const title = field("title");
         const property = field("property");
+        const reader = field("reader");
         if (!title || title.length > 120 || due < today()) return invalid("Bitte Titel und gültige Frist eingeben.");
         const created = transaction((database) => {
           const selected = database.prepare("SELECT id FROM meters WHERE property_number=?").all(property);
           if (!selected.length) throw new Error("Für dieses Objekt wurden keine Zähler gefunden.");
+          if (reader && (!/^[1-9]\d*$/.test(reader) || !database.prepare("SELECT 1 FROM readers WHERE id=?").get(reader))) {
+            throw new Error("Ablesekontakt nicht gefunden.");
+          }
           const row = database.prepare("INSERT INTO rounds(title,due,property_number) VALUES (?,?,?) RETURNING id")
             .get(title, due, property) as { id: number };
+          if (reader) database.prepare("INSERT INTO round_readers(round_id,reader_id) VALUES (?,?)").run(row.id, reader);
           const add = database.prepare("INSERT INTO requests(round_id,meter_id,token) VALUES (?,?,?)");
           for (const meter of selected) add.run(row.id, meter.id, token());
           audit(database, staff.id, "Ableserunde erstellt", String(row.id));
@@ -226,19 +231,32 @@ export async function POST(request: Request, { params }: Context) {
       }
       case "submit": {
         if (!tokenPattern.test(readingToken)) return invalid("Ungültiger Link");
+        const response = () => Response.redirect(new URL(`/read/${readingToken}${readQuery.size ? "?" + readQuery : ""}`, allowedOrigin), 303);
         const reason = field("problem");
-        const problem = readingProblemLabel(reason);
-        if (form.has("problem") && !problem) {
+        const isProblem = form.has("problem");
+        if (isProblem && (!reason || raw("problem").length > readingProblemMaxLength)) {
           readQuery.set("error", "reason");
-          return Response.redirect(new URL(`/read/${readingToken}?${readQuery}`, allowedOrigin), 303);
+          return response();
         }
+        const problem = isProblem ? readingProblemLabel(reason) ?? reason : null;
         const value = problem ? null : decimal(field("value"));
+        const day = today();
+        let readingDate: string | null = null;
+        if (!isProblem && form.has("reading_date")) {
+          try {
+            readingDate = dateIso(field("reading_date"));
+            if (readingDate > day || readingDate.startsWith("0000")) throw new Error("Ungültiges Ablesedatum");
+          } catch {
+            readQuery.set("error", "date");
+            return response();
+          }
+        }
         db().prepare(`
-          UPDATE requests SET value=?, problem=?, submitted_at=?
+          UPDATE requests SET value=?, problem=?, submitted_at=?, reading_date=?
           WHERE token=? AND submitted_at IS NULL AND revoked=0
             AND round_id IN (SELECT id FROM rounds WHERE due>=? AND id NOT IN (SELECT round_id FROM removed_rounds))
-        `).run(value, problem || null, new Date().toISOString(), readingToken, today());
-        return Response.redirect(new URL(`/read/${readingToken}${readQuery.size ? "?" + readQuery : ""}`, allowedOrigin), 303);
+        `).run(value, problem, new Date().toISOString(), readingDate, readingToken, day);
+        return response();
       }
       case "correct":
       case "reopen": {
@@ -262,7 +280,7 @@ export async function POST(request: Request, { params }: Context) {
             VALUES (?,?,?,?,?,?,?)
           `).run(id, staff.id, old.value, old.problem, value, reason, changedAt);
           if (value === null) {
-            database.prepare("UPDATE requests SET value=NULL,problem=NULL,submitted_at=NULL WHERE id=?").run(id);
+            database.prepare("UPDATE requests SET value=NULL,problem=NULL,submitted_at=NULL,reading_date=NULL WHERE id=?").run(id);
           } else {
             database.prepare("INSERT INTO corrections(request_id,old_value,new_value,reason,changed_at) VALUES (?,?,?,?,?)")
               .run(id, old.value, value, reason, changedAt);
@@ -313,10 +331,10 @@ export async function GET(request: Request, { params }: Context) {
   if (!Number.isSafeInteger(round) || round <= 0) return invalid("Ungültige Runde");
   const rows = requests(round);
   if (!rows.length) return new Response(null, { status: 404 });
-  const result = [["Objektnummer", "Objekt", "Gebäude", "Einheit", "Zählerart", "Zählernummer", "Frist", "Status", "Stand", "Meldung", "Eingang", "Zählername"]];
+  const result = [["Objektnummer", "Objekt", "Gebäude", "Einheit", "Zählerart", "Zählernummer", "Frist", "Status", "Stand", "Meldung", "Eingang", "Zählername", "Ablesedatum"]];
   for (const row of rows) result.push([
     row.property_number, row.property_name, row.building, row.unit_number, row.type, row.number,
-    row.due, status(row), row.value?.replace(".", ",") ?? "", row.problem ?? "", row.submitted_at ?? "", row.name,
+    row.due, status(row), row.value?.replace(".", ",") ?? "", row.problem ?? "", row.submitted_at ?? "", row.name, row.reading_date ?? "",
   ]);
   return new Response("\uFEFF" + result.map((row) => row.map(csvCell).join(";")).join("\r\n"), {
     headers: {

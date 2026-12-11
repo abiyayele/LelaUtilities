@@ -1,7 +1,7 @@
 import Brand from "@/app/brand";
 import Link from "next/link";
 import { db } from "@/lib/database";
-import { readingProblems, requestForToken, today, tokenPattern } from "@/lib/rounds";
+import { readingProblemMaxLength, requestForToken, today, tokenPattern } from "@/lib/rounds";
 import { readingLabel, uiLanguage, uiText } from "@/lib/ui-language";
 
 export const dynamic = "force-dynamic";
@@ -20,8 +20,9 @@ export default async function ReadPage({
   `).get(list, reading.id);
   const switchQuery = new URLSearchParams({ lang: language === "de" ? "en" : "de" });
   if (listLink && list) switchQuery.set("list", list);
-  if (error === "reason" || error === "1") switchQuery.set("error", error);
-  const open = reading && !reading.revoked && reading.due >= today() && !reading.submitted_at;
+  if (error === "reason" || error === "date" || error === "1") switchQuery.set("error", error);
+  const day = today();
+  const open = reading && !reading.revoked && reading.due >= day && !reading.submitted_at;
   return <main className="reader" lang={language}>
     <div className="bar">
       <Brand />
@@ -40,7 +41,8 @@ export default async function ReadPage({
       <p>{[reading.property_name, reading.unit_name || reading.unit_number].filter(Boolean).join(" · ")}</p>
       <p className="meta">{[reading.type, reading.name, reading.location].filter(Boolean).join(" · ")}</p>
       <p>{t("Zählernummer", "Meter number")} <strong>{reading.number}</strong></p>
-      {error && error !== "reason" && <p className="notice" role="alert">{t(
+      {error === "date" && <p className="notice" role="alert">{t("Bitte geben Sie ein gültiges Ablesedatum ein, das nicht in der Zukunft liegt.", "Enter a valid reading date that is today or earlier.")}</p>}
+      {error === "1" && <p className="notice" role="alert">{t(
         "Bitte geben Sie einen gültigen Zählerstand ohne Tausendertrennzeichen ein.",
         "Enter a valid reading without thousands separators.",
       )}</p>}
@@ -49,6 +51,7 @@ export default async function ReadPage({
         <input type="hidden" name="lang" value={language} />
         {listLink && <input type="hidden" name="list" value={list} />}
         <label>{t("Zählerstand", "Meter reading")}<input name="value" inputMode="decimal" placeholder={t("z. B. 1234,56", "e.g. 1234.56")} maxLength={22} required /></label>
+        <label>{t("Ablesedatum", "Reading date")}<input type="date" name="reading_date" defaultValue={day} max={day} required /></label>
         <button>{t("Stand absenden", "Submit reading")}</button>
       </form>
       <details className="reader-problem" open={error === "reason" || undefined}>
@@ -57,11 +60,11 @@ export default async function ReadPage({
           <input type="hidden" name="token" value={token} />
           <input type="hidden" name="lang" value={language} />
           {listLink && <input type="hidden" name="list" value={list} />}
-          {error === "reason" && <p className="notice" role="alert">{t("Bitte wählen Sie einen Grund aus und senden Sie den Hinweis erneut.", "Select a reason and submit the report again.")}</p>}
-          <label>{t("Grund", "Reason")}<select name="problem" defaultValue="" required>
-            <option value="" disabled>{t("Grund auswählen", "Select a reason")}</option>
-            {readingProblems.map(({ code, label }) => <option key={code} value={code}>{readingLabel(label, language)}</option>)}
-          </select></label>
+          {error === "reason" && <p className="notice" role="alert">{t(`Bitte geben Sie einen Grund mit höchstens ${readingProblemMaxLength} Zeichen ein.`, `Enter a reason of up to ${readingProblemMaxLength} characters.`)}</p>}
+          <label>{t("Grund", "Reason")}
+            <textarea name="problem" rows={3} maxLength={readingProblemMaxLength} aria-describedby="reason-limit" required />
+            <small id="reason-limit" className="meta">{t(`Maximal ${readingProblemMaxLength} Zeichen`, `Up to ${readingProblemMaxLength} characters`)}</small>
+          </label>
           <button>{t("Meldung absenden", "Send report")}</button>
         </form>
       </details>

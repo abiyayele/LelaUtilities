@@ -18,7 +18,7 @@ const statuses: Record<string, string> = {
 };
 
 export function readingLabel(value: string, language: UiLanguage) {
-  return language === "en" ? statuses[value] ?? value : value;
+  return language === "en" && Object.hasOwn(statuses, value) ? statuses[value] : value;
 }
 
 export function readingDate(value: string, language: UiLanguage) {

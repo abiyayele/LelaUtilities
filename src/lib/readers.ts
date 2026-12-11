@@ -116,7 +116,8 @@ export function deliveryRows(round: number) {
     JOIN meters m ON m.id=q.meter_id
     LEFT JOIN meter_readers mr ON mr.meter_id=m.id
     LEFT JOIN property_readers pr ON pr.property_number=m.property_number
-    LEFT JOIN readers d ON d.id=COALESCE(mr.reader_id,pr.reader_id)
+    LEFT JOIN round_readers rr ON rr.round_id=r.id
+    LEFT JOIN readers d ON d.id=COALESCE(rr.reader_id,mr.reader_id,pr.reader_id)
     LEFT JOIN reading_list_requests j ON j.request_id=q.id
     LEFT JOIN reading_lists l ON l.id=j.list_id
     WHERE q.round_id=? ORDER BY reader_name,m.number,m.name

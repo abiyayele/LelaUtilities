@@ -12,6 +12,7 @@ export function readingProblemLabel(value: string) {
 }
 
 export const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
+export const readingProblemMaxLength = 300;
 
 export const today = () => new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit",
@@ -27,7 +28,7 @@ const details = `
 
 export type ReadingRequest = {
   id: number; meter_id: number; token: string; due: string; revoked: number; submitted_at: string | null;
-  value: string | null; problem: string | null; previous: string | null;
+  value: string | null; problem: string | null; previous: string | null; reading_date: string | null;
   property_name: string; property_number: string; building: string; unit_number: string; unit_name: string;
   type: string; number: string; name: string; location: string; register: string;
 };

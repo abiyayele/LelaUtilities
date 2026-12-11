@@ -57,7 +57,7 @@ export function db() {
     CREATE TABLE IF NOT EXISTS requests (
       id INTEGER PRIMARY KEY, round_id INTEGER NOT NULL REFERENCES rounds(id),
       meter_id INTEGER NOT NULL REFERENCES meters(id), token TEXT UNIQUE NOT NULL,
-      submitted_at TEXT, value TEXT, problem TEXT, revoked INTEGER NOT NULL DEFAULT 0,
+      submitted_at TEXT, value TEXT, problem TEXT, revoked INTEGER NOT NULL DEFAULT 0, reading_date TEXT,
       UNIQUE(round_id, meter_id)
     );
     CREATE TABLE IF NOT EXISTS corrections (
@@ -88,6 +88,10 @@ export function db() {
     CREATE TABLE IF NOT EXISTS meter_readers (
       meter_id INTEGER PRIMARY KEY REFERENCES meters(id) ON DELETE CASCADE,
       reader_id INTEGER NOT NULL REFERENCES readers(id)
+    );
+    CREATE TABLE IF NOT EXISTS round_readers (
+      round_id INTEGER PRIMARY KEY REFERENCES rounds(id) ON DELETE CASCADE,
+      reader_id INTEGER NOT NULL REFERENCES readers(id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS reading_lists (
       id INTEGER PRIMARY KEY, round_id INTEGER NOT NULL REFERENCES rounds(id) ON DELETE CASCADE,
@@ -122,6 +126,17 @@ export function db() {
   `);
   if (!database.prepare("SELECT 1 FROM pragma_table_info('meters') WHERE name='register'").get()) {
     migrateMeterRegisters(database);
+  }
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    if (!database.prepare("SELECT 1 FROM pragma_table_info('requests') WHERE name='reading_date'").get()) {
+      database.exec("ALTER TABLE requests ADD COLUMN reading_date TEXT");
+    }
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    database.close();
+    throw error;
   }
   connection = database;
   return database;
