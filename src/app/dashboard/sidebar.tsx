@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 import { uiText, type UiLanguage } from "@/lib/ui-language";
@@ -75,9 +76,10 @@ export default function Sidebar({ language, isAdmin, name, role, selectedSection
 
   return <aside className="sidebar" data-collapsed={collapsed}>
     <div className="sidebar-top">
-      <Link href="/dashboard" className="staff-brand" aria-label={t("PIMO Zählerablesung", "PIMO Meter readings")}>
-        <span className="sidebar-mark" aria-hidden="true">P</span>
-        <span className="sidebar-copy"><strong>PIMO</strong><small>{t("Zählerablesung", "Meter readings")}</small></span>
+      <Link href="/dashboard" className="staff-brand" aria-label={t("Petersen Immobilien Management – Zählerablesung", "Petersen Immobilien Management – Meter readings")}>
+        <Image src="/petersen-logo.png" alt="" width={520} height={145} className="sidebar-logo" unoptimized />
+        <Image src="/petersen-mark.png" alt="" width={73} height={145} className="sidebar-mark" unoptimized />
+        <small className="sidebar-copy">{t("Zählerablesung", "Meter readings")}</small>
       </Link>
       <button type="button" className="sidebar-toggle" onClick={toggle} aria-controls="sidebar-content"
         aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel}>
