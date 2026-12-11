@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { bootstrapAllowed, staffSession } from "@/lib/auth";
@@ -7,7 +8,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   if (staff) redirect(staff.must_change ? "/account" : "/dashboard");
   const { error, changed } = await searchParams;
   return <main className="reader">
-    <p className="brand">PIMO</p>
+    <Brand />
     <h1>Mitarbeiter-Anmeldung</h1>
     {error && <p role="alert" className="notice">Anmeldung fehlgeschlagen. Prüfen Sie Benutzername und Passwort oder versuchen Sie es später erneut.</p>}
     {changed && <p role="status" className="notice">Passwort geändert. Bitte melden Sie sich erneut an.</p>}

@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canManageStaff, staffSession } from "@/lib/auth";
@@ -29,6 +30,7 @@ export default async function DataPage({ searchParams }: {
   const preview = scope ? previewRemoval(scope, key) : null;
 
   return <main className="staff-main account-admin">
+    <Brand />
     <p><Link href="/dashboard">← Übersicht</Link></p>
     <h1>Datenverwaltung</h1>
     {backup && <p className="notice" role="status">Daten gelöscht. SQLite-Sicherung im Datenverzeichnis: <code>{backup}</code></p>}
@@ -56,7 +58,7 @@ export default async function DataPage({ searchParams }: {
           <input type="hidden" name="key" value={key} />
           <input type="hidden" name="expected" value={JSON.stringify(preview)} />
           <label>Zur Bestätigung LÖSCHEN eingeben<input name="confirmation" autoComplete="off" required /></label>
-          <button>Daten löschen</button>
+          <button className="danger">Daten löschen</button>
         </form>
       </>}
     </section>}

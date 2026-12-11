@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canManageStaff, roleLabel, staffSession, type Role, type Staff } from "@/lib/auth";
@@ -25,6 +26,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
 
   return <main className="staff-main account-admin">
+    <Brand />
     <p><Link href="/dashboard">← Zur Übersicht</Link></p>
     <h1>Teamkonten</h1>
     {saved && <p className="notice" role="status">Die Änderung wurde gespeichert.</p>}

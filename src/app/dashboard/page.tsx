@@ -1,6 +1,6 @@
+import Brand from "@/app/brand";
 import { cookies } from "next/headers";
 import { readingDate, readingLabel, uiLanguage, uiLanguageCookie, uiText } from "@/lib/ui-language";
-import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import QRCode from "qrcode";
@@ -67,8 +67,8 @@ export default async function Dashboard({ searchParams }: {
     return { row, url, svg: await QRCode.toString(url, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) };
   })) : null;
 
-  if (round && cards) return <main lang={language}>
-    <p className="brand">PIMO</p>
+  if (round && cards) return <main className="staff-main account-admin qr-sheet" lang={language}>
+    <Brand />
     <h1>{round.title}</h1>
     <p>{t("Ablesefrist", "Deadline")} {dateLabel(round.due)}</p>
     <p className="no-print"><Link href={`/dashboard?round=${round.id}`}>{t("Zurück zur Ableserunde", "Back to reading round")}</Link> · {t("Über das Browser-Menü drucken oder als PDF speichern.", "Print or save as PDF from your browser.")}</p>
@@ -135,7 +135,7 @@ export default async function Dashboard({ searchParams }: {
     <main className="staff-main">
       <header className="staff-header">
         <Link href="/dashboard" className="staff-brand" aria-label={t("Petersen Immobilien Management – Zählerübersicht", "Petersen Immobilien Management – Meter overview")}>
-          <Image src="/petersen-logo.png" alt="" width={520} height={145} unoptimized />
+          <Brand decorative />
         </Link>
         <div className="bar staff-heading-actions">
           <form action="/api/ui-language" method="post">

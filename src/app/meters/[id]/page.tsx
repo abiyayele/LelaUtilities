@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { canManageStaff, staffSession } from "@/lib/auth";
@@ -40,6 +41,7 @@ export default async function MeterPage({ params, searchParams }: Props) {
   const fallback = database.prepare("SELECT r.name FROM property_readers p JOIN readers r ON r.id=p.reader_id WHERE p.property_number=?").get(meter.property_number);
 
   return <main className="staff-main account-admin">
+    <Brand />
     <p><Link href="/dashboard#zaehlerbestand">← Zählerbestand</Link></p>
     <h1>{meter.number} · {meter.name}</h1>
     <p className="meta">{meter.property_name} · {meter.type} · {meter.unit_name || meter.unit_number || "Objektzähler"}</p>

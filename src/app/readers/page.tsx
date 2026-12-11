@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canManageStaff, staffSession } from "@/lib/auth";
@@ -18,6 +19,7 @@ export default async function Readers({ searchParams }: { searchParams: Promise<
   `).all() as { number: string; name: string; reader_id: number | null }[];
 
   return <main className="staff-main account-admin">
+    <Brand />
     <p><Link href="/dashboard">← Übersicht</Link></p>
     <h1>Ablesekontakte</h1>
     {saved && <p className="notice" role="status">Gespeichert.</p>}

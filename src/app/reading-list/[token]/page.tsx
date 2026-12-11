@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Link from "next/link";
 import { db } from "@/lib/database";
 import { status, today, tokenPattern, type ReadingRequest } from "@/lib/rounds";
@@ -22,7 +23,7 @@ export default async function ReadingList({ params, searchParams }: { params: Pr
 
   return <main className="reader" lang={language}>
     <div className="bar">
-      <p className="brand">PIMO</p>
+      <Brand />
       <Link className="language-link" href={`/reading-list/${encodeURIComponent(token)}?lang=${t("en", "de")}`} lang={t("en", "de")}>
         {t("English", "Deutsch")}
       </Link>

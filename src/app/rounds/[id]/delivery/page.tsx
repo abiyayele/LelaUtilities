@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -46,6 +47,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
   }));
 
   return <main className="staff-main account-admin">
+    <Brand />
     <p><Link href={`/dashboard?round=${id}#rundendetails`}>← Ableserunde</Link></p>
     <h1>Versand vorbereiten</h1>
     <p>{round.title} · Frist {deadline}</p>

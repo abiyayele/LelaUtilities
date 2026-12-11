@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { bootstrapAllowed } from "@/lib/auth";
@@ -7,7 +8,7 @@ export default async function Setup({ searchParams }: { searchParams: Promise<{ 
   if (!bootstrapAllowed()) redirect("/login");
   const { error } = await searchParams;
   return <main className="reader">
-    <p className="brand">PIMO</p>
+    <Brand />
     <h1>Administratorkonto einrichten</h1>
     {error && <p role="alert" className="notice">Einrichtung fehlgeschlagen. Prüfen Sie den Einrichtungsschlüssel.</p>}
     <p className="meta">Verwenden Sie das bisherige gemeinsame Passwort als Einrichtungsschlüssel.</p>

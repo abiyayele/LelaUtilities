@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Link from "next/link";
 import { db } from "@/lib/database";
 import { readingProblems, requestForToken, today, tokenPattern } from "@/lib/rounds";
@@ -23,7 +24,7 @@ export default async function ReadPage({
   const open = reading && !reading.revoked && reading.due >= today() && !reading.submitted_at;
   return <main className="reader" lang={language}>
     <div className="bar">
-      <p className="brand">PIMO</p>
+      <Brand />
       <Link className="language-link" href={`/read/${encodeURIComponent(token)}?${switchQuery}`} lang={language === "de" ? "en" : "de"}>
         {t("English", "Deutsch")}
       </Link>

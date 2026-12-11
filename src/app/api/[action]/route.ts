@@ -43,6 +43,10 @@ export async function POST(request: Request, { params }: Context) {
   if (!anonymousActions.has(action) && !staff) return redirect("/login");
   if (staff?.must_change && !["password", "logout"].includes(action)) return redirect("/account");
   if (adminActions.has(action) && !canManageStaff(staff)) return denied();
+  if (action === "logout") {
+    await logOut();
+    return redirect("/login");
+  }
   const length = Number(request.headers.get("content-length"));
   if (!length || length > maxRequestBytes) return new Response("Datei zu groß", { status: 413 });
 
@@ -111,9 +115,6 @@ export async function POST(request: Request, { params }: Context) {
         });
         return redirect(Number.isSafeInteger(round) && round > 0 ? roundUrl(round) : "/dashboard");
       }
-      case "logout":
-        await logOut();
-        return redirect("/login");
       case "meter-create": {
         if (!staff) return denied();
         try {

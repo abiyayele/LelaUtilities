@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { roleLabel, staffSession } from "@/lib/auth";
@@ -7,7 +8,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   if (!staff) redirect("/login");
   const { error } = await searchParams;
   return <main className="reader">
-    <p className="brand">PIMO</p>
+    <Brand />
     <h1>Mein Konto</h1>
     <p>{staff.name} · {roleLabel(staff.role)}</p>
     {staff.must_change ? <p className="notice">Legen Sie vor der ersten Nutzung ein eigenes Passwort fest.</p> :

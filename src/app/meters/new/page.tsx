@@ -1,3 +1,4 @@
+import Brand from "@/app/brand";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canManageStaff, staffSession } from "@/lib/auth";
@@ -20,6 +21,7 @@ export default async function NewMeter({ searchParams }: Props) {
   const types = db().prepare("SELECT DISTINCT type FROM meters ORDER BY type").all() as { type: string }[];
 
   return <main className="staff-main account-admin">
+    <Brand />
     <p><Link href="/dashboard#zaehlerbestand">← Zum Zählerbestand</Link></p>
     <h1>Zähler hinzufügen</h1>
     <section className="panel">
