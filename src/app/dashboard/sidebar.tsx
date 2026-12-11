@@ -1,8 +1,6 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { uiText, type UiLanguage } from "@/lib/ui-language";
 
 const icons = {
@@ -15,7 +13,8 @@ const icons = {
   data: "M20 6c0 2-3.6 3-8 3s-8-1-8-3 3.6-3 8-3 8 1 8 3zm0 0v12c0 2-3.6 3-8 3s-8-1-8-3V6m0 6c0 2 3.6 3 8 3s8-1 8-3",
   account: "M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm-7 9a7 7 0 0 1 14 0",
   logout: "M10 4H4v16h6m4-12 4 4-4 4m-5-4h11",
-  toggle: "M4 5h16v14H4z M9 5v14m7-10-3 3 3 3",
+  toggle: "M5 8l4 4-4 4m7-8 4 4-4 4",
+  more: "M4 12h.01M12 12h.01M20 12h.01",
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -44,15 +43,17 @@ type Props = {
 
 export default function Sidebar({ language, isAdmin, name, role, selectedSection, initiallyCollapsed }: Props) {
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
+  const more = useRef<HTMLDetailsElement>(null);
+  const moreTrigger = useRef<HTMLElement>(null);
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash, () => "");
   const activeSection = sectionsByHash[hash] ?? selectedSection;
   const t = uiText(language);
   const toggleLabel = collapsed ? t("Menü ausklappen", "Expand sidebar") : t("Menü einklappen", "Collapse sidebar");
-  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join("").toUpperCase();
+  const moreLabel = t("Mehr", "More");
   const mainLinks = [
     { icon: "overview", href: "/dashboard", label: t("Übersicht", "Overview") },
     { icon: "rounds", href: "#ableserunden", label: t("Ableserunden", "Reading rounds") },
-    { icon: "meters", href: "#zaehlerbestand", label: t("Zählerbestand", "Meter inventory") },
+    { icon: "meters", href: "#zaehlerbestand", label: t("Zählerbestand", "Meter inventory"), shortLabel: t("Zähler", "Meters") },
   ] as const;
   const adminLinks = [
     { icon: "upload", href: "#import", label: t("CSV-Import", "CSV import") },
@@ -61,10 +62,22 @@ export default function Sidebar({ language, isAdmin, name, role, selectedSection
     { icon: "data", href: "/data", label: t("Datenverwaltung", "Data management") },
   ] as const;
 
-  function renderLink({ icon, href, label }: { icon: keyof typeof icons; href: string; label: string }) {
-    return <a key={href} href={href} className="sidebar-link" aria-label={label} title={collapsed ? label : undefined}
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      if (more.current?.open && event.target instanceof Node && !more.current.contains(event.target)) {
+        more.current.open = false;
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
+
+  function renderLink({ icon, href, label, shortLabel = label }: { icon: keyof typeof icons; href: string; label: string; shortLabel?: string }) {
+    return <a key={href} href={href} className="sidebar-link" aria-label={label}
+      onClick={() => { if (more.current) more.current.open = false; }}
       aria-current={activeSection === icon ? (href.startsWith("#") ? "location" : "page") : undefined}>
-      <Icon name={icon} /><span className="sidebar-copy">{label}</span>
+      <Icon name={icon} /><span className="sidebar-copy" aria-hidden="true">{label}</span>
+      <span className="sidebar-mobile-label" aria-hidden="true">{shortLabel}</span>
     </a>;
   }
 
@@ -74,37 +87,35 @@ export default function Sidebar({ language, isAdmin, name, role, selectedSection
     document.cookie = `pimo_sidebar=${next ? "collapsed" : "expanded"}; Path=/dashboard; Max-Age=31536000; SameSite=Lax`;
   }
 
-  return <aside className="sidebar" data-collapsed={collapsed}>
-    <div className="sidebar-top">
-      <Link href="/dashboard" className="staff-brand" aria-label={t("Petersen Immobilien Management – Zählerablesung", "Petersen Immobilien Management – Meter readings")}>
-        <Image src="/petersen-logo.png" alt="" width={520} height={145} className="sidebar-logo" unoptimized />
-        <Image src="/petersen-mark.png" alt="" width={73} height={145} className="sidebar-mark" unoptimized />
-        <small className="sidebar-copy">{t("Zählerablesung", "Meter readings")}</small>
-      </Link>
-      <button type="button" className="sidebar-toggle" onClick={toggle} aria-controls="sidebar-content"
+  return <aside className="sidebar no-print" data-collapsed={collapsed}>
+    <nav id="sidebar-content" className="sidebar-nav" aria-label={t("Hauptnavigation", "Main navigation")}>
+      {mainLinks.map(renderLink)}
+      <details className="sidebar-more" ref={more} onKeyDown={(event) => {
+        if (event.key === "Escape" && more.current?.open) {
+          more.current.open = false;
+          moreTrigger.current?.focus();
+        }
+      }}>
+        <summary ref={moreTrigger} className="sidebar-link" aria-label={moreLabel} data-active={activeSection === "upload"}>
+          <Icon name="more" /><span className="sidebar-copy" aria-hidden="true">{moreLabel}</span>
+          <span className="sidebar-mobile-label" aria-hidden="true">{moreLabel}</span>
+        </summary>
+        <div className="sidebar-menu">
+          <div className="sidebar-identity"><strong>{name}</strong><small>{role}</small></div>
+          {renderLink({ icon: "account", href: "/account", label: t("Mein Konto", "My account") })}
+          {isAdmin && <div className="sidebar-admin">
+            <p>{t("Verwaltung", "Administration")}</p>
+            {adminLinks.map(renderLink)}
+          </div>}
+          <form method="post" action="/api/logout">
+            <button className="sidebar-link"><Icon name="logout" />{t("Abmelden", "Sign out")}</button>
+          </form>
+        </div>
+      </details>
+      <button type="button" className="sidebar-link sidebar-toggle" onClick={toggle} aria-controls="sidebar-content"
         aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel}>
-        <Icon name="toggle" />
+        <Icon name="toggle" /><span className="sidebar-copy" aria-hidden="true">{toggleLabel}</span>
       </button>
-    </div>
-    <div id="sidebar-content" className="sidebar-content">
-      <nav className="sidebar-nav" aria-label={t("Hauptnavigation", "Main navigation")}>
-        <div className="sidebar-group">{mainLinks.map(renderLink)}</div>
-        {isAdmin && <div className="sidebar-group sidebar-admin">
-          <p className="sidebar-copy">{t("Verwaltung", "Administration")}</p>
-          {adminLinks.map(renderLink)}
-        </div>}
-      </nav>
-      <div className="sidebar-footer">
-        <Link href="/account" className="sidebar-profile" aria-label={t("Mein Konto", "My account")} title={name}>
-          <span className="sidebar-avatar" aria-hidden="true">{initials || <Icon name="account" />}</span>
-          <span className="sidebar-copy"><strong>{name}</strong><small>{role}</small></span>
-        </Link>
-        <form method="post" action="/api/logout">
-          <button className="sidebar-link" aria-label={t("Abmelden", "Sign out")} title={collapsed ? t("Abmelden", "Sign out") : undefined}>
-            <Icon name="logout" /><span className="sidebar-copy">{t("Abmelden", "Sign out")}</span>
-          </button>
-        </form>
-      </div>
-    </div>
+    </nav>
   </aside>;
 }

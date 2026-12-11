@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { readingDate, readingLabel, uiLanguage, uiLanguageCookie, uiText } from "@/lib/ui-language";
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import QRCode from "qrcode";
@@ -129,11 +130,13 @@ export default async function Dashboard({ searchParams }: {
     <Sidebar
       language={language} isAdmin={isAdmin} name={staff.name} selectedSection={selectedSection}
       role={language === "en" ? (isAdmin ? "Administrator" : "Employee") : roleLabel(staff.role)}
-      initiallyCollapsed={preferences.get("pimo_sidebar")?.value === "collapsed"}
+      initiallyCollapsed={preferences.get("pimo_sidebar")?.value !== "expanded"}
     />
     <main className="staff-main">
-      <header className="staff-heading">
-        <h1>{t("Zählerübersicht", "Meter overview")}</h1>
+      <header className="staff-header">
+        <Link href="/dashboard" className="staff-brand" aria-label={t("Petersen Immobilien Management – Zählerübersicht", "Petersen Immobilien Management – Meter overview")}>
+          <Image src="/petersen-logo.png" alt="" width={520} height={145} unoptimized />
+        </Link>
         <div className="bar staff-heading-actions">
           <form action="/api/ui-language" method="post">
             <input type="hidden" name="language" value={t("en", "de")} />
@@ -145,6 +148,7 @@ export default async function Dashboard({ searchParams }: {
           </a>}
         </div>
       </header>
+      <h1 className="staff-heading">{t("Zählerübersicht", "Meter overview")}</h1>
       {query.imported && <p className="notice" role="status">{Number(query.imported)} {t("Zähler verarbeitet", "meters processed")} · {Number(query.history)} {t("historische Ablesungen ergänzt", "historical readings added")}</p>}
       <dl className="metric-grid">
         {[
