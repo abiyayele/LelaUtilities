@@ -6,6 +6,7 @@ import QRCode from "qrcode";
 import { canManageStaff, readingOrigin, roleLabel, staffSession } from "@/lib/auth";
 import { db } from "@/lib/database";
 import { requests, status, today } from "@/lib/rounds";
+import Sidebar from "./sidebar";
 
 type Round = { id: number; title: string; due: string; property_number: string };
 type Property = { property_number: string; name: string; total: number };
@@ -27,7 +28,8 @@ export default async function Dashboard({ searchParams }: {
   if (!staff) redirect("/login");
   if (staff.must_change) redirect("/account");
   const isAdmin = canManageStaff(staff);
-  const language = uiLanguage((await cookies()).get(uiLanguageCookie)?.value);
+  const preferences = await cookies();
+  const language = uiLanguage(preferences.get(uiLanguageCookie)?.value);
   const t = uiText(language);
   const locale = t("de-DE", "en-GB");
   const formatCount = new Intl.NumberFormat(locale);
@@ -124,25 +126,11 @@ export default async function Dashboard({ searchParams }: {
   const selectedSection = round ? "rounds" : query.property || query.search || query.page ? "meters" : "overview";
 
   return <div className="staff-shell" lang={language}>
-    <aside className="sidebar">
-      <Link href="/dashboard" className="staff-brand"><span>PIMO</span><small>{t("Zählerablesung", "Meter readings")}</small></Link>
-      <nav aria-label={t("Hauptnavigation", "Main navigation")}>
-        <a href="/dashboard" aria-current={selectedSection === "overview" ? "page" : undefined}>{t("Übersicht", "Overview")}</a>
-        <a href="#ableserunden" aria-current={selectedSection === "rounds" ? "location" : undefined}>{t("Ableserunden", "Reading rounds")}</a>
-        <a href="#zaehlerbestand" aria-current={selectedSection === "meters" ? "location" : undefined}>{t("Zählerbestand", "Meter inventory")}</a>
-        {isAdmin && <>
-          <a href="#import">{t("CSV-Import", "CSV import")}</a>
-          <Link href="/readers">{t("Ablesekontakte", "Reading contacts")}</Link>
-          <Link href="/staff">{t("Teamkonten", "Team accounts")}</Link>
-          <Link href="/data">{t("Datenverwaltung", "Data management")}</Link>
-        </>}
-        <Link href="/account">{t("Mein Konto", "My account")}</Link>
-      </nav>
-      <div className="staff-identity">
-        <strong>{staff.name}</strong><small>{language === "en" ? (isAdmin ? "Administrator" : "Employee") : roleLabel(staff.role)}</small>
-        <form method="post" action="/api/logout"><button className="side-logout">{t("Abmelden", "Sign out")}</button></form>
-      </div>
-    </aside>
+    <Sidebar
+      language={language} isAdmin={isAdmin} name={staff.name} selectedSection={selectedSection}
+      role={language === "en" ? (isAdmin ? "Administrator" : "Employee") : roleLabel(staff.role)}
+      initiallyCollapsed={preferences.get("pimo_sidebar")?.value === "collapsed"}
+    />
     <main className="staff-main">
       <header className="staff-heading">
         <h1>{t("Zählerübersicht", "Meter overview")}</h1>
