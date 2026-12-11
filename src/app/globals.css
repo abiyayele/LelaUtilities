@@ -4,7 +4,6 @@
   --ui-ink: #232323;
   --ui-muted: #595752;
   --ui-line: #e4e1da;
-  --ui-track: #e9e7e2;
   --ui-well: #f0eeea;
   --ui-amber: #714813;
   --ui-amber-soft: #fbefd9;
@@ -27,6 +26,14 @@ main { margin: 2rem auto; max-width: 76rem; padding: 0 1rem; }
 main h1 { line-height: 1.15; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .reader { width: calc(100% - 2rem); max-width: 33rem; padding: clamp(1.1rem, 4vw, 2rem); background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--ui-radius); }
 .brand-logo { display: block; width: clamp(8.75rem, 16vw, 11rem); height: auto; mix-blend-mode: multiply; }
+.login-screen { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; }
+.login-card { width: 100%; max-width: 27rem; margin: 0; box-shadow: 0 12px 30px -20px rgb(23 23 23 / 32%); }
+.login-card .brand-logo { width: min(100%, 14rem); margin: 0 auto; }
+.login-card h1 { margin: 1.35rem 0 1.5rem; font-size: clamp(1.25rem, 5vw, 1.65rem); text-align: center; }
+.login-card form { gap: 1rem; }
+.login-card input { min-height: 2.75rem; border-radius: .55rem; }
+.login-card button { width: 100%; min-height: 2.75rem; margin-top: .3rem; }
+.login-card > p:last-child { margin-bottom: 0; text-align: center; }
 h1 { margin: .4rem 0 1.4rem; }
 h2 { margin-top: 0; }
 section { margin: 1.15rem 0; padding: 1.2rem; background: var(--ui-surface); border-radius: var(--ui-radius); }
@@ -195,19 +202,29 @@ summary { cursor: pointer; }
 
 .overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 1rem; margin-top: 1rem; }
 .overview-grid > section { margin: 0; min-width: 0; }
-.round-spotlight { padding: clamp(1.1rem, 2.5vw, 1.6rem); border: 1px solid var(--ui-line); background: var(--ui-surface); border-radius: var(--ui-radius); }
+.round-spotlight {
+  --spotlight-track: #707070;
+  padding: clamp(1.1rem, 2.5vw, 1.6rem);
+  border: 1px solid var(--ui-ink);
+  border-radius: var(--ui-radius);
+  background: var(--ui-ink);
+  color: var(--ui-surface);
+}
 .round-spotlight h2 { font-size: clamp(1.35rem, 2.6vw, 2rem); margin: .25rem 0; overflow-wrap: anywhere; }
-.spotlight-label, .spotlight-subtitle { color: var(--ui-muted); margin: .3rem 0; }
+.spotlight-label, .spotlight-subtitle { color: #d6d3cf; margin: .3rem 0; }
 .spotlight-label { font-size: .87rem; font-weight: 650; }
 .spotlight-progress { margin: 1.25rem 0 0; }
 .spotlight-progress .bar { gap: .35rem; }
 .spotlight-progress .bar strong { font-size: 1.06rem; }
-.spotlight-progress progress { display: block; width: 100%; height: .55rem; appearance: none; background: var(--ui-track); border: 0; border-radius: 1rem; overflow: hidden; margin-top: .55rem; }
-.spotlight-progress progress::-webkit-progress-bar { background: var(--ui-track); }
-.spotlight-progress progress::-webkit-progress-value { background: var(--ui-ink); border-radius: 1rem; }
-.spotlight-progress progress::-moz-progress-bar { background: var(--ui-ink); border-radius: 1rem; }
+.spotlight-progress progress { display: block; width: 100%; height: .55rem; appearance: none; background: var(--spotlight-track); border: 0; border-radius: 1rem; overflow: hidden; margin-top: .55rem; }
+.spotlight-progress progress::-webkit-progress-bar { background: var(--spotlight-track); }
+.spotlight-progress progress::-webkit-progress-value { background: var(--ui-surface); border-radius: 1rem; }
+.spotlight-progress progress::-moz-progress-bar { background: var(--ui-surface); border-radius: 1rem; }
 .spotlight-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; margin-top: 1.2rem; }
-.staff-main .spotlight-secondary { color: var(--ui-ink); text-underline-offset: .2em; font-weight: 700; }
+.round-spotlight .button { background: var(--ui-surface); color: var(--ui-ink); }
+.round-spotlight .button:hover { background: var(--ui-well); }
+.spotlight-secondary { color: inherit; text-underline-offset: .2em; font-weight: 700; }
+.round-spotlight :focus-visible { outline-color: #e3d3f5; }
 .attention-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
 .attention-metrics div { background: var(--ui-well); color: var(--ui-muted); padding: .65rem; border-radius: .45rem; }
 .attention-metrics div[data-active="true"] { background: var(--ui-amber-soft); color: var(--ui-amber); }
