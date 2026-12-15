@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import { uiLanguage, uiLanguageCookie } from "@/lib/ui-language";
 import { randomBytes } from "node:crypto";
 import { removalScope, removeData } from "@/lib/data-removal";
@@ -9,6 +10,7 @@ import {
 } from "@/lib/auth";
 import { editMeter } from "@/lib/meter-details";
 import { assignReader, importReaders, prepareLists, revokeList, saveReader } from "@/lib/readers";
+import { queueReadingEmails, sendReadingEmails } from "@/lib/reading-email";
 import { createMeter } from "@/lib/meter-create";
 import { dateIso, decimal, importMeters } from "@/lib/meter-import";
 import { activeRound, readingProblemLabel, readingProblemMaxLength, requests, setRoundRemoved, status, today, tokenPattern } from "@/lib/rounds";
@@ -153,6 +155,7 @@ export async function POST(request: Request, { params }: Context) {
       case "reader-save":
       case "reader-assign":
       case "delivery-prepare":
+      case "delivery-send":
       case "delivery-revoke": {
         if (!staff) return denied();
         const target = action.startsWith("delivery-") ? `/rounds/${round}/delivery` :
@@ -168,7 +171,13 @@ export async function POST(request: Request, { params }: Context) {
             if (field("confirm") !== "on") throw new Error("Bitte das Sperren bestätigen.");
             revokeList(round, id, staff.id);
           }
-          else prepareLists(round, staff.id);
+          else if (action === "delivery-send") {
+            const queued = queueReadingEmails(round);
+            if (!queued) throw new Error("Keine offenen Ableselisten für den E-Mail-Versand.");
+            const actor = staff.id;
+            after(() => sendReadingEmails(round, actor));
+            return redirect(target + "?queue=1#emailversand");
+          } else prepareLists(round, staff.id);
           return redirect(target + "?saved=1");
         } catch (error) {
           const message = error instanceof Error && !("code" in error) ? error.message : "Vorgang fehlgeschlagen.";

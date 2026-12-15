@@ -64,11 +64,15 @@ docker compose cp app:/tmp/utility-backup.sqlite "./utility-backup-$(date +%Y%m%
 docker compose exec -T app rm /tmp/utility-backup.sqlite
 ```
 
-To rehearse recovery, start a separate local process with `DATABASE_PATH` pointing to a copy of the snapshot and verify meter and round counts. Keep backups out of Git. The pilot has manual entry and a German UI. Photo upload, OCR, offline capture, automated reminders, and provider integrations are outside this release.
+To rehearse recovery, start a separate local process with `DATABASE_PATH` pointing to a copy of the snapshot and verify meter and round counts. Keep backups out of Git. The pilot has manual entry and a German UI. Photo upload, OCR, offline capture, and automated reminders are outside this release.
 
 ## Reader assignments and delivery
 
-As an administrator, open **Ablesekontakte** to create contacts and assign a default contact to a property. Open an individual meter from **Zählerbestand** to override its assignment. In a reading round, **Versand vorbereiten** shows assigned and unassigned requests. Generate one list per contact, then copy its link or open the email draft. The email client handles sending. The existing per-meter QR workflow remains available.
+As an administrator, open **Ablesekontakte** to create contacts and assign a default contact to a property. Open an individual meter from **Zählerbestand** to override its assignment. In a reading round, **Versand vorbereiten** shows assigned and unassigned requests. Generate the lists, review the recipients, then select **Einladungen senden** to send one email with the deadline, list link, and QR attachment to each eligible contact. The page shows which messages the mail server accepted. An email draft is also available.
+
+For direct delivery, set `UTILITY_SMTP_USER` to the sender's full mailbox address and `UTILITY_SMTP_PASSWORD` to its password in the private NAS `.env`. The app uses SMTP on port 587 with required STARTTLS. `UTILITY_SMTP_HOST` defaults to Hetzner's `mail.your-server.de`. Recreate the app container after changing the settings. Test with an internal contact and test round before sending a live round.
+
+An accepted message is excluded from subsequent sends for that list. A rejected message can be retried from the delivery page. If the connection or app was interrupted during sending and the outcome is uncertain, check whether the message arrived before sending another copy. To resume lists that were still waiting when the app stopped, select **Einladungen senden** again.
 
 Generated lists keep their assignments. To reassign a meter that is already on a list, update the assignment, revoke the existing list, and generate lists again. Revocation also invalidates the previous individual QR URLs for meters on that list, so reprint affected labels.
 

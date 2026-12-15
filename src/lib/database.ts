@@ -102,6 +102,11 @@ export function db() {
       request_id INTEGER PRIMARY KEY REFERENCES requests(id) ON DELETE CASCADE,
       list_id INTEGER NOT NULL REFERENCES reading_lists(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS reading_list_email (
+      list_id INTEGER PRIMARY KEY REFERENCES reading_lists(id) ON DELETE CASCADE,
+      state TEXT NOT NULL CHECK(state IN ('queued','sending','sent','failed','uncertain')),
+      updated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS meter_import_keys (
       source_key TEXT PRIMARY KEY, meter_id INTEGER NOT NULL REFERENCES meters(id) ON DELETE CASCADE
     );

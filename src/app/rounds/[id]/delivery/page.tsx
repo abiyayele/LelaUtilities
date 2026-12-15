@@ -4,11 +4,13 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import QRCode from "qrcode";
 import { canManageStaff, readingOrigin, staffSession } from "@/lib/auth";
-import { db } from "@/lib/database";
 import { deliveryRows } from "@/lib/readers";
+import {
+  readingEmailAvailable, readingEmailLists, readingEmailMessage, validReadingRecipient,
+} from "@/lib/reading-email";
 import { activeRound, status, today } from "@/lib/rounds";
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; error?: string; filter?: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; error?: string; filter?: string; queue?: string }> };
 
 export default async function DeliveryPage({ params, searchParams }: Props) {
   const staff = await staffSession();
@@ -18,11 +20,10 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
   if (!Number.isSafeInteger(id) || id < 1) notFound();
   const round = activeRound(id);
   if (!round) notFound();
-  const { saved, error, filter } = await searchParams;
+  const { saved, error, filter, queue } = await searchParams;
   const day = today();
   const rows = deliveryRows(id).map((row) => ({ ...row, state: status(row, day) }));
-  const groups = db().prepare("SELECT id,name,email,token FROM reading_lists WHERE round_id=? ORDER BY name,id")
-    .all(id) as { id: number; name: string; email: string; token: string }[];
+  const groups = readingEmailLists(id);
   const openRows = rows.filter((row) => row.state === "Offen");
   const checks = [
     { key: "open", label: "Offene Zähler", rows: openRows },
@@ -45,6 +46,9 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
     const qr = open > 0 ? await QRCode.toDataURL(url, { width: 360, margin: 4, errorCorrectionLevel: "M" }) : null;
     return { ...group, total: assigned.length, open, url, qr };
   }));
+  const smtpReady = readingEmailAvailable();
+  const sendable = recipients.filter((group) => group.open && validReadingRecipient(group.email, group.current_email) &&
+    (!group.state || group.state === "failed" || group.state === "queued")).length;
 
   return <main className="staff-main account-admin">
     <Brand />
@@ -82,19 +86,33 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
         </tr>)}</tbody>
       </table></div>}
     </section>
-    <section className="panel">
-      <h2>Ableselisten und E-Mail-Entwürfe</h2>
+    <section className="panel" id="emailversand">
+      <div className="bar">
+        <h2>Ableselisten und E-Mail-Versand</h2>
+        {smtpReady && sendable > 0 && <form action="/api/delivery-send" method="post">
+          <input type="hidden" name="round" value={id} />
+          <button>{sendable} {sendable === 1 ? "Einladung senden" : "Einladungen senden"}</button>
+        </form>}
+      </div>
+      {queue && <p className="notice" role="status">Versand gestartet. <Link href={`/rounds/${id}/delivery#emailversand`}>Versandstatus aktualisieren</Link></p>}
+      {!smtpReady && groups.length > 0 && <p className="meta">Direktversand benötigt SMTP und eine öffentliche HTTPS-Leseadresse.</p>}
       {!groups.length && <p className="meta">Noch keine Ableselisten erstellt.</p>}
-      {recipients.some((group) => group.qr) && !local && <p className="meta">Der E-Mail-Entwurf enthält den Ableselink. Laden Sie den QR-Code herunter und hängen Sie ihn bei Bedarf an.</p>}
       {recipients.map((group) => {
-        const subject = `PIMO · ${round.title}`;
-        const body = `Guten Tag ${group.name},\n\nbitte melden Sie die noch offenen Zählerstände bis zum ${deadline}. Ihre Ableseliste öffnet sich ohne Anmeldung:\n\n${group.url}\n\nVielen Dank\nPIMO`;
-        const mail = `mailto:${encodeURIComponent(group.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        const { subject, text } = readingEmailMessage(group.name, round.title, round.due, group.url);
+        const mail = `mailto:${encodeURIComponent(group.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+        const currentRecipient = validReadingRecipient(group.email, group.current_email);
+        const emailStatus = group.state && {
+          queued: "E-Mail wartet auf Versand",
+          sending: group.stalled ? "Versandstatus unklar – vor erneutem Versand prüfen" : "E-Mail wird versandt",
+          sent: "E-Mail vom Mailserver angenommen",
+          failed: "Versand fehlgeschlagen – erneuter Versuch möglich",
+          uncertain: "Versandstatus unklar – vor erneutem Versand prüfen",
+        }[group.state];
         return <details key={group.id}>
-          <summary>{group.name} · {group.open} von {group.total} offen {group.email && `· ${group.email}`}</summary>
+          <summary>{group.name} · {group.open} von {group.total} offen {group.email && `· ${group.email}`} {emailStatus && `· ${emailStatus}`}</summary>
           <label>Ableselink<input readOnly value={group.url} /></label>
-          <p><a href={group.url}>Ableseliste ansehen</a>{group.email && group.qr && !local && <> · <a href={mail}>E-Mail-Entwurf öffnen</a></>}</p>
-          {group.qr && !group.email && <p className="meta">Für diesen Kontakt fehlt die E-Mail-Adresse. Der Ableselink und der QR-Code sind verfügbar.</p>}
+          <p><a href={group.url}>Ableseliste ansehen</a>{currentRecipient && group.qr && !local && <> · <a href={mail}>E-Mail-Entwurf öffnen</a></>}</p>
+          {group.qr && !currentRecipient && <p className="meta">Die E-Mail-Adresse fehlt oder wurde geändert. Erstellen Sie nach der Korrektur eine neue Ableseliste.</p>}
           {group.qr ? <div>
             <Image src={group.qr} alt={`QR-Code zur Ableseliste für ${group.name}`} width={160} height={160} unoptimized />
             <p><a href={group.qr} download={`PIMO-Ableseliste-${id}-${group.id}.png`}>QR-Code herunterladen</a></p>

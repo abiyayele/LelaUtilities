@@ -7,6 +7,9 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:?Set the URL used by staff and readers}
       READING_ORIGIN: ${READING_ORIGIN:-}
       STAFF_PASSWORD: ${STAFF_PASSWORD:-}
+      UTILITY_SMTP_HOST: ${UTILITY_SMTP_HOST:-mail.your-server.de}
+      UTILITY_SMTP_USER: ${UTILITY_SMTP_USER:-}
+      UTILITY_SMTP_PASSWORD: ${UTILITY_SMTP_PASSWORD:-}
     volumes:
       - utility-data:/data
     ports:
