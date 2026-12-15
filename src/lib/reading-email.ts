@@ -40,12 +40,51 @@ export function validReadingRecipient(email: string, currentEmail: string) {
   return emailPattern.test(email) && email.toLowerCase() === currentEmail.toLowerCase();
 }
 
-export function readingEmailMessage(name: string, title: string, due: string, url: string) {
-  const deadline = due.split("-").reverse().join(".");
+function escapeHtml(value: string) {
+  const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return value.replace(/[&<>"']/g, (character) => entities[character]);
+}
+
+export function readingEmailMessage(
+  name: string, round: { title: string; due: string; property_name: string }, url: string, includesQr = false,
+) {
+  const deadline = round.due.split("-").reverse().join(".");
+  const property = round.property_name || round.title;
+  const instructions = "Bitte melden Sie die noch offenen Zählerstände. Ihre Ableseliste öffnet sich ohne Anmeldung.";
+  const attachmentText = "Der QR-Code zur Ableseliste ist als PNG beigefügt.";
+  const propertyLabel = escapeHtml(property);
+  const link = escapeHtml(url);
   return {
-    subject: `PIMO · ${title}`,
-    text: `Guten Tag ${name},\n\nbitte melden Sie die noch offenen Zählerstände bis zum ${deadline}. Ihre Ableseliste öffnet sich ohne Anmeldung:\n\n${url}\n\nVielen Dank\nPIMO`,
+    subject: `Zählerablesung für ${property.replace(/\s+/g, " ").trim()} bis ${deadline}`,
+    text: `Guten Tag ${name},\n\nObjekt: ${property}\nAbleserunde: ${round.title}\nAblesefrist: ${deadline}\n\n${instructions}\n\nAbleseliste öffnen: ${url}\n\n${includesQr ? attachmentText + "\n\n" : ""}Vielen Dank\nPetersen Immobilien Management`,
+    html: `<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;background:#f6f5f2;color:#232323;font:16px/1.5 Arial,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f6f5f2">
+  <tr><td align="center" style="padding:24px 12px">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#fff;border:1px solid #e4e1da">
+      <tr><td style="padding:16px 24px;background:#232323;color:#fff;font-size:14px;font-weight:bold">Petersen Immobilien Management</td></tr>
+      <tr><td style="padding:24px">
+        <h1 style="margin:0 0 8px;font-size:26px;line-height:1.2">Zählerablesung</h1>
+        <p style="margin:0 0 4px;font-size:18px"><strong>${propertyLabel}</strong></p>
+        <p style="margin:0 0 18px;color:#595752">${escapeHtml(round.title)} · <strong>Ablesefrist ${escapeHtml(deadline)}</strong></p>
+        <p style="margin:0 0 8px">Guten Tag ${escapeHtml(name)},</p>
+        <p style="margin:0 0 18px">${instructions}</p>
+        <p style="margin:0 0 12px"><a href="${link}" style="display:inline-block;padding:10px 18px;background:#644d83;color:#fff;text-decoration:none;font-weight:bold;border-radius:6px">Ableseliste öffnen</a></p>
+        ${includesQr ? `<p style="margin:0 0 18px;font-size:14px;color:#595752">${attachmentText}</p>` : ""}
+        <p style="margin:0">Vielen Dank<br>Petersen Immobilien Management</p>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body></html>`,
   };
+}
+
+function qrFilename(property: string) {
+  const slug = property.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/gi, "-")
+    .slice(0, 60).replace(/^-|-$/g, "");
+  return `PIMO-Ablesung${slug ? `-${slug}` : ""}-QR.png`;
 }
 
 function openTokens(round: number) {
@@ -108,8 +147,11 @@ export async function sendReadingEmails(round: number, actor: number) {
             const result = await transport.sendMail({
               from: { name: "PIMO Zählerablesung", address: smtp.user },
               to: { name: list.name, address: list.email },
-              ...readingEmailMessage(list.name, currentRound.title, currentRound.due, url),
-              attachments: [{ filename: "PIMO-Ableseliste-QR.png", content: qr, contentType: "image/png" }],
+              ...readingEmailMessage(list.name, currentRound, url, true),
+              attachments: [{
+                filename: qrFilename(currentRound.property_name), content: qr,
+                contentType: "image/png", contentDisposition: "attachment",
+              }],
             });
             finish(list.id, result.accepted.length ? "sent" : "failed", actor);
           } else {

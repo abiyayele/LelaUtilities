@@ -98,7 +98,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
       {!smtpReady && groups.length > 0 && <p className="meta">Direktversand benötigt SMTP und eine öffentliche HTTPS-Leseadresse.</p>}
       {!groups.length && <p className="meta">Noch keine Ableselisten erstellt.</p>}
       {recipients.map((group) => {
-        const { subject, text } = readingEmailMessage(group.name, round.title, round.due, group.url);
+        const { subject, text } = readingEmailMessage(group.name, round, group.url);
         const mail = `mailto:${encodeURIComponent(group.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
         const currentRecipient = validReadingRecipient(group.email, group.current_email);
         const emailStatus = group.state && {

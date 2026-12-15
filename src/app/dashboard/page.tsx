@@ -25,7 +25,7 @@ type Meter = {
 };
 
 export default async function Dashboard({ searchParams }: {
-  searchParams: Promise<{ round?: string; qr?: string; imported?: string; history?: string; property?: string; search?: string; state?: string; page?: string; meterAdded?: string; roundChange?: string }>;
+  searchParams: Promise<{ round?: string; qr?: string; imported?: string; history?: string; property?: string; search?: string; state?: string; page?: string; pageSize?: string; meterAdded?: string; roundChange?: string }>;
 }) {
   const staff = await staffSession();
   if (!staff) redirect("/login");
@@ -100,12 +100,12 @@ export default async function Dashboard({ searchParams }: {
   `;
   const meterParams = [property?.property_number ?? "", property?.property_number ?? "", match, match, match, match, match];
   const { count: matches } = database.prepare(`SELECT COUNT(*) AS count ${meterFilter}`).get(...meterParams) as { count: number };
-  const pageSize = 50;
+  const pageSize = query.pageSize === "25" ? 25 : 10;
   const lastPage = Math.max(1, Math.ceil(matches / pageSize));
   const requestedPage = Number(query.page);
   const page = Number.isSafeInteger(requestedPage) ? Math.min(lastPage, Math.max(1, requestedPage)) : 1;
   const pageHref = (target: number) => `/dashboard?${new URLSearchParams({
-    property: property?.property_number ?? "", search, page: String(target),
+    property: property?.property_number ?? "", search, page: String(target), pageSize: String(pageSize),
   })}#zaehlerbestand`;
   const meters = database.prepare(`
     SELECT id, number, type, property_name, unit_name, location, register ${meterFilter}
@@ -115,8 +115,8 @@ export default async function Dashboard({ searchParams }: {
   const open = rounds.reduce((sum, item) => sum + item.open, 0);
   const overdue = rounds.reduce((sum, item) => sum + item.overdue, 0);
   const issues = rounds.reduce((sum, item) => sum + item.issues, 0);
-  const latest = round ?? rounds.find((entry) => entry.due >= day && entry.open > 0) ?? rounds[0];
-  const percent = latest?.total ? Math.round((100 * latest.completed) / latest.total) : 0;
+  const activeRounds = rounds.filter((entry) => entry.open > 0 || entry.overdue > 0)
+    .sort((a, b) => Number(b.overdue > 0) - Number(a.overdue > 0) || a.due.localeCompare(b.due) || b.id - a.id);
   const recent = database.prepare(`
     SELECT q.id, q.round_id, q.submitted_at, q.value, q.problem, m.number, m.type, m.property_name
     FROM requests q JOIN meters m ON q.meter_id=m.id
@@ -128,7 +128,7 @@ export default async function Dashboard({ searchParams }: {
   const visibleRows = query.state ? rows.filter((row) => status(row) === query.state) : rows;
   const roundReaders = new Map((round ? deliveryRows(round.id) : []).map((row) => [row.id, row]));
 
-  const selectedSection = round ? "rounds" : query.property || query.search || query.page ? "meters" : "overview";
+  const selectedSection = round ? "rounds" : query.property || query.search || query.page || query.pageSize ? "meters" : "overview";
 
   return <div className="staff-shell" lang={language}>
     <Sidebar
@@ -166,32 +166,27 @@ export default async function Dashboard({ searchParams }: {
       </dl>
       <div className="overview-grid">
         <section className="round-spotlight" aria-labelledby="spotlight-title">
-          <p className="spotlight-label">{round ? t("Ausgewählte Runde", "Selected round") : t("Ableserunde im Fokus", "Reading round in focus")}</p>
-          <h2 id="spotlight-title">{latest?.property_name ?? t("Erste Ableserunde", "First reading round")}</h2>
-          {latest ? <>
-            <p className="spotlight-subtitle">{latest.title} · {t("Frist", "Due")} {dateLabel(latest.due)}</p>
-            <div className="spotlight-progress">
-              <div className="bar">
-                <strong>{latest.completed} {t("von", "of")} {latest.total} {t("abgelesen", "readings received")}</strong>
-                <span>{percent}%</span>
+          <div className="spotlight-header">
+            <h2 id="spotlight-title">{t("Laufende Ableserunden", "Active reading rounds")}</h2>
+            {rounds.length > 0 && <a className="spotlight-secondary" href="#ableserunden">{t("Alle Runden", "View all rounds")}</a>}
+          </div>
+          {activeRounds.length > 0 ? <ul className="spotlight-rounds">
+            {activeRounds.slice(0, 3).map((entry) => <li key={entry.id}>
+              <div className="spotlight-round-heading">
+                <div>
+                  <Link href={`/dashboard?round=${entry.id}#rundendetails`} aria-current={round?.id === entry.id ? "true" : undefined}>{entry.property_name}</Link>
+                  <p className="spotlight-subtitle">{entry.title} · {t("Frist", "Due")} <time dateTime={entry.due}>{dateLabel(entry.due)}</time></p>
+                </div>
+                <span className="spotlight-status" data-overdue={entry.overdue > 0}>
+                  {formatCount.format(entry.overdue || entry.open)} {entry.overdue ? t("überfällig", "overdue") : t("offen", "open")}
+                </span>
               </div>
-              <progress value={latest.completed} max={latest.total || 1} aria-label={t("Fortschritt der Ableserunde", "Reading round progress")} />
-            </div>
-            <div className="spotlight-actions">
-              <Link className="button" href={`/dashboard?round=${latest.id}#rundendetails`}>{t("Ableserunde öffnen", "Open round")}</Link>
-              <Link className="spotlight-secondary" href={`/dashboard?round=${latest.id}&qr=1`}>{t("QR-Bogen", "QR sheet")}</Link>
-            </div>
-          </> : <>
-            <p className="spotlight-subtitle">{properties.length
-              ? t("Wählen Sie ein Objekt und legen Sie die Ablesefrist fest.", "Choose a property and set a deadline.")
-              : t("Importieren Sie die Zählerliste, um eine Runde zu starten.", "Import meters to start a round.")
-            }</p>
-            {(properties.length > 0 || isAdmin) && <div className="spotlight-actions">
-              <a className="button" href={properties.length ? "#neue-runde" : "#import"}>
-                {properties.length ? t("Runde erstellen", "Create round") : t("Zum CSV-Import", "Import CSV")}
-              </a>
-            </div>}
-          </>}
+              <div className="spotlight-progress">
+                <progress value={entry.completed} max={entry.total || 1} aria-label={`${entry.title} · ${t("Abgelesene Zähler", "Meters read")}`} />
+                <span>{formatCount.format(entry.completed)} {t("von", "of")} {formatCount.format(entry.total)} {t("abgelesen", "read")}</span>
+              </div>
+            </li>)}
+          </ul> : <p className="spotlight-subtitle">{t("Keine Runden mit offenen oder überfälligen Ablesungen.", "No rounds with open or overdue readings.")}</p>}
         </section>
         <section className="panel attention-panel">
           <h2>{t("Handlungsbedarf", "Needs attention")}</h2>
@@ -320,7 +315,7 @@ export default async function Dashboard({ searchParams }: {
       <div className="bar meter-inventory-heading">
         <h2>{t("Zählerbestand", "Meter inventory")}</h2>
         {isAdmin && <Link className="button" href={property ? `/meters/new?${new URLSearchParams({ property: property.property_number })}` : "/meters/new"}>
-          + Zähler hinzufügen
+          {t("+ Zähler hinzufügen", "+ Add meter")}
         </Link>}
         {isAdmin && property && <Link href={`/data?${new URLSearchParams({ scope: "property", key: property.property_number })}`}>{t("Objektbestand löschen", "Clear property inventory")}</Link>}
       </div>
@@ -331,20 +326,25 @@ export default async function Dashboard({ searchParams }: {
           {properties.map((item) => <option key={item.property_number} value={item.property_number}>{item.name}</option>)}
         </select></label>
         <label>{t("Zähler suchen", "Search meters")}<input name="search" defaultValue={search} maxLength={100} placeholder={t("Nummer, Art oder Einheit", "Number, type or unit")} /></label>
+        <label>{t("Zeilen pro Seite", "Rows per page")}<select name="pageSize" defaultValue={pageSize}>
+          <option value="10">10</option><option value="25">25</option>
+        </select></label>
         <button className="secondary">{t("Anzeigen", "Show results")}</button>
       </form>
       {meters.length > 0 ? <>
-        <p className="meta">{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, matches)} {t("von", "of")} {matches} {t("Zählern", "meters")}</p>
         <div className="table"><table>
           <thead><tr><th>{t("Zählernummer", "Meter number")}</th><th>{t("Art", "Type")}</th><th>{t("Objekt", "Property")}</th><th>{t("Einheit / Ort", "Unit / Location")}</th></tr></thead>
           <tbody>{meters.map((meter) => <tr key={meter.id}><td><Link href={`/meters/${meter.id}`}>{meter.number}</Link>{meter.register && <small className="muted-block">{meter.register}</small>}</td><td>{meter.type}</td>
             <td>{meter.property_name}</td><td>{[meter.unit_name || (meter.register ? t("Objektzähler", "Property meter") : ""), meter.location].filter(Boolean).join(" · ") || "–"}</td></tr>)}</tbody>
         </table></div>
-        {lastPage > 1 && <nav aria-label={t("Seiten im Zählerbestand", "Meter inventory pages")} className="inventory-pages">
-          {page > 1 && <Link href={pageHref(page - 1)}>{t("Zurück", "Previous")}</Link>}
-          <span>{t("Seite", "Page")} {page} {t("von", "of")} {lastPage}</span>
-          {page < lastPage && <Link href={pageHref(page + 1)}>{t("Weiter", "Next")}</Link>}
-        </nav>}
+        <div className="inventory-pages">
+          <span>{formatCount.format((page - 1) * pageSize + 1)}–{formatCount.format(Math.min(page * pageSize, matches))} {t("von", "of")} {formatCount.format(matches)} {t("Zählern", "meters")}</span>
+          {lastPage > 1 && <nav aria-label={t("Seiten im Zählerbestand", "Meter inventory pages")}>
+            {page > 1 && <Link href={pageHref(page - 1)}>{t("Zurück", "Previous")}</Link>}
+            <span>{t("Seite", "Page")} {page} {t("von", "of")} {lastPage}</span>
+            {page < lastPage && <Link href={pageHref(page + 1)}>{t("Weiter", "Next")}</Link>}
+          </nav>}
+        </div>
       </> : <p className="meta">{t("Keine Zähler gefunden.", "No meters found.")}</p>}
     </section>
     <div className="setup-grid">

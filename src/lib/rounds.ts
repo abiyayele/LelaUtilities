@@ -52,8 +52,10 @@ export function status(row: Pick<ReadingRequest, "problem" | "submitted_at" | "r
 
 export function activeRound(id: number) {
   return db().prepare(`
-    SELECT id,title,due FROM rounds WHERE id=? AND id NOT IN (SELECT round_id FROM removed_rounds)
-  `).get(id) as { id: number; title: string; due: string } | undefined;
+    SELECT r.id,r.title,r.due,
+      COALESCE((SELECT MAX(property_name) FROM meters WHERE property_number=r.property_number),r.property_number) AS property_name
+    FROM rounds r WHERE r.id=? AND r.id NOT IN (SELECT round_id FROM removed_rounds)
+  `).get(id) as { id: number; title: string; due: string; property_name: string } | undefined;
 }
 
 export function setRoundRemoved(id: number, actor: number, remove: boolean) {
