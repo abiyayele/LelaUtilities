@@ -41,7 +41,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
   const expired = round.due < day;
   const deadline = round.due.split("-").reverse().join(".");
   const recipients = await Promise.all(groups.map(async (group) => {
-    const assigned = rows.filter((row) => row.token === group.token);
+    const assigned = rows.filter((row) => row.list_id === group.id && row.token === group.token);
     const open = assigned.filter((row) => row.state === "Offen").length;
     const url = new URL(`/reading-list/${group.token}`, base).href;
     const published = Boolean(group.shared_at) || group.state === "sent";
@@ -76,7 +76,8 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
           {draftSaved && <p className="notice" role="status">E-Mail-Entwurf gespeichert.</p>}
         </>}
         groups={recipients.map((group) => {
-          const { subject, text } = readingEmailMessage(group.draft ?? defaultReadingEmailDraft(group.name), round, group.url, group.id);
+          const meters = group.assigned.map(({ number, type }) => ({ number, type }));
+          const { subject, text } = readingEmailMessage(group.draft ?? defaultReadingEmailDraft(group.name), round, group.url, group.id, undefined, meters);
           const mail = `mailto:${encodeURIComponent(group.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
           const currentRecipient = validReadingRecipient(group.email, group.current_email);
           const emailStatus = group.state && {
@@ -87,7 +88,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
             uncertain: "Versandstatus unklar – vor erneutem Versand prüfen",
           }[group.state];
           return {
-            id: group.id, readerId: group.reader_id, recipientEditable: group.open > 0 && !group.shared_at && !group.state, name: group.name, email: group.email, token: group.token, numbers: group.assigned.map((row) => row.number),
+            id: group.id, readerId: group.reader_id, recipientEditable: group.open > 0 && !group.shared_at && !group.state, name: group.name, email: group.email, token: group.token, numbers: group.assigned.map((row) => row.number), meters,
             pending: group.state === "queued" || (group.state === "sending" && !group.stalled),
             sent: group.state === "sent",
             status: emailStatus ?? (group.published ? "Link freigegeben" : "Entwurf"),

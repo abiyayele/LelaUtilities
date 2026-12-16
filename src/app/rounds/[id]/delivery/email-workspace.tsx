@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { defaultReadingEmailDraft, readingEmailLimits, readingEmailMessage, type ReadingEmailDraft } from "@/lib/reading-email-template";
+import { defaultReadingEmailDraft, readingEmailLimits, readingEmailMessage, type ReadingEmailDraft, type ReadingEmailMeter } from "@/lib/reading-email-template";
 
 type Group = {
   id: number;
@@ -12,6 +12,7 @@ type Group = {
   email: string;
   token: string;
   numbers: string[];
+  meters: ReadingEmailMeter[];
   status: string;
   pending: boolean;
   sent: boolean;
@@ -89,7 +90,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
   }, [pending, dirty, busy, router]);
   const preview = readingEmailMessage(draft, round, "#", group.id, {
     logo: "/petersen-logo.png", qr: group.previewQr,
-  });
+  }, group.meters);
   const sendLabel = group.status === "E-Mail wartet auf Versand" ? "Versand fortsetzen" : "E-Mail senden";
 
   function select(next: Group) {

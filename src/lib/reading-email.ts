@@ -176,13 +176,16 @@ export async function sendReadingEmails(round: number, actor: number) {
               validReadingRecipient(current.email, current.current_email)) {
             const imageId = randomUUID();
             const images = { logo: `logo.${imageId}@pimo-gmbh.io`, qr: `qr.${imageId}@pimo-gmbh.io` };
+            const meters = deliveryRows(round).filter((row) => row.list_id === current.id && row.token === current.token)
+              .map(({ number, type }) => ({ number, type }));
+            if (!meters.length) throw new Error("Ableseliste ohne Zähler.");
             transmissionStarted = true;
             const result = await transport.sendMail({
               from: { name: "PIMO Zählerablesung", address: smtp.user },
               to: { name: list.name, address: list.email },
               ...readingEmailMessage(current.draft ?? defaultReadingEmailDraft(current.name), currentRound, url, list.id, {
                 logo: `cid:${images.logo}`, qr: `cid:${images.qr}`,
-              }),
+              }, meters),
               attachments: [
                 { filename: false, cid: images.logo, content: logo, contentType: "image/png", contentDisposition: "inline" },
                 { filename: false, cid: images.qr, content: qr, contentType: "image/png", contentDisposition: "inline" },

@@ -100,7 +100,7 @@ export function assignReader(property: string, meter: number, reader: number, ac
 }
 
 export type DeliveryRow = {
-  id: number; meter_id: number; number: string; name: string; location: string; unit_name: string; unit_number: string;
+  id: number; meter_id: number; number: string; type: string; name: string; location: string; unit_name: string; unit_number: string;
   reader_id: number | null; reader_name: string | null; reader_email: string | null; token: string | null;
   list_id: number | null; email_state: string | null; shared_at: string | null;
   due: string; problem: string | null; submitted_at: string | null; revoked: number;
@@ -109,7 +109,7 @@ export type DeliveryRow = {
 export function deliveryRows(round: number) {
   return db().prepare(`
     SELECT q.id,q.meter_id,q.problem,q.submitted_at,q.revoked,r.due,
-           m.number,m.name,m.location,m.unit_name,m.unit_number,
+           m.number,m.type,m.name,m.location,m.unit_name,m.unit_number,
            COALESCE(l.reader_id,d.id) AS reader_id, COALESCE(l.name,d.name) AS reader_name,
            COALESCE(l.email,d.email) AS reader_email, l.token,l.id AS list_id,e.state AS email_state,l.shared_at
     FROM requests q

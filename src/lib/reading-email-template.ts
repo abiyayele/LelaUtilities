@@ -1,6 +1,7 @@
 export const readingEmailLimits = { subject: 200, greeting: 180, message: 2000, note: 1000, signature: 400 } as const;
 
 export type ReadingEmailDraft = Record<keyof typeof readingEmailLimits, string>;
+export type ReadingEmailMeter = { number: string; type: string };
 type EmailRound = { title: string; due: string; property_name: string };
 const standardSignature = "Vielen Dank\nPetersen Immobilien Management";
 
@@ -26,6 +27,7 @@ function lines(value: string) {
 export function readingEmailMessage(
   draft: ReadingEmailDraft, round: EmailRound, url: string, _listId: number,
   images?: { logo: string; qr: string },
+  meters: readonly ReadingEmailMeter[] = [],
 ) {
   const deadline = round.due.split("-").reverse().join(".");
   const property = round.property_name || round.title;
@@ -37,9 +39,11 @@ export function readingEmailMessage(
   const note = resolve(draft.note);
   const signature = resolve(draft.signature);
   const link = escapeHtml(url);
+  const meterText = meters.length ? ["Zählernummer | Zählerart | Ablesefrist", ...meters.map((meter) => [meter.number, meter.type, deadline].join(" | "))].join("\n") : "Ablesefrist " + deadline;
+  const meterRows = meters.map((meter) => `<tr><td style="padding:8px 10px;border-top:1px solid #e1d8eb;overflow-wrap:anywhere;word-break:break-word">${escapeHtml(meter.number)}</td><td style="padding:8px 8px;border-top:1px solid #e1d8eb;overflow-wrap:anywhere;word-break:break-word">${escapeHtml(meter.type)}</td><td align="right" style="padding:8px 10px;border-top:1px solid #e1d8eb;white-space:nowrap">${escapeHtml(deadline)}</td></tr>`).join("");
   return {
     subject,
-    text: [`Zählerablesung\n${property}\nAblesefrist ${deadline}`, greeting, message, note,
+    text: [`Zählerablesung\n${property}\n${meterText}`, greeting, message, note,
       `Ableseliste öffnen: ${url}`, signature].filter(Boolean).join("\n\n"),
     html: `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
@@ -53,8 +57,8 @@ export function readingEmailMessage(
       <tr><td style="padding:23px 30px 25px;color:#232323;font-size:15px;line-height:1.5">
         <h1 style="margin:0 0 4px;font-size:34px;line-height:1.16;letter-spacing:-.7px">Zählerablesung</h1>
         <p style="margin:0 0 14px;color:#535057;font-size:18px">${escapeHtml(property)}</p>
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2edf7;border:1px solid #e9e0f0;border-radius:8px;color:#513969;font-size:14px;font-weight:bold">
-          <tr><td style="padding:9px 13px">Ablesefrist</td><td align="right" style="padding:9px 13px;font-size:16px;white-space:nowrap">${escapeHtml(deadline)}</td></tr>
+        <table width="100%" cellspacing="0" cellpadding="0" style="background:#f2edf7;border:1px solid #e9e0f0;border-radius:8px;color:#513969;font-size:13px;table-layout:fixed">
+          ${meters.length ? `<thead><tr><th scope="col" width="40%" align="left" style="padding:9px 10px;overflow-wrap:anywhere;word-break:break-word">Zählernummer</th><th scope="col" width="30%" align="left" style="padding:9px 8px;overflow-wrap:anywhere;word-break:break-word">Zählerart</th><th scope="col" width="30%" align="right" style="padding:9px 10px;overflow-wrap:anywhere;word-break:break-word">Ablesefrist</th></tr></thead><tbody>${meterRows}</tbody>` : `<tr><th scope="row" align="left" style="padding:9px 13px">Ablesefrist</th><td align="right" style="padding:9px 13px;white-space:nowrap">${escapeHtml(deadline)}</td></tr>`}
         </table>
         <p style="margin:16px 0 4px">${lines(greeting)}</p>
         <p style="margin:0 0 13px;color:#413c46">${lines(message)}</p>
