@@ -84,7 +84,7 @@ export default function RoundForm({ properties, contacts, initialProperty, day, 
   const t = uiText(language);
   const defaultReaderId = properties.find((item) => item.property_number === property)?.reader_id;
   const preferred = contacts.find(({ id }) => id === defaultReaderId);
-  return <form action="/api/round" method="post">
+  return <form className="round-booking-fields" action="/api/round" method="post">
     <SearchableSelect name="property" label={t("Objekt", "Property")} placeholder={t("Objekt suchen", "Search properties")}
       language={language} value={property} onChange={(value) => {
         if (value !== property) {
@@ -101,7 +101,7 @@ export default function RoundForm({ properties, contacts, initialProperty, day, 
         { value: "", label: preferred ? `${preferred.name} · ${t("Objektzuweisung", "Property default")}` : t("Kein Objektkontakt", "No property reader"), keywords: preferred?.email },
         ...contacts.map(({ id, name, email }) => ({ value: String(id), label: email ? `${name} · ${email}` : name })),
       ]} />
-    <label>{t("Titel", "Title")}<input name="title" placeholder={t("Jahresablesung", "Annual reading")} maxLength={120} required /></label>
+    <label>{t("Titel der Runde", "Round title")}<input name="title" placeholder={t("Jahresablesung", "Annual reading")} maxLength={120} required /></label>
     <label>{t("Ablesefrist", "Reading deadline")}<input type="date" name="due" min={day} required /></label>
     <button>{t("Runde erstellen", "Create round")}</button>
   </form>;
