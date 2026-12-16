@@ -138,50 +138,62 @@ export function shipmentRevision(rows: DeliveryRow[]) {
 }
 
 export function prepareLists(round: number, actor: number, requestIds: number[], revision: string) {
-  transaction((database) => {
+  return transaction((database) => {
     const record = activeRound(round);
     if (!record) throw new Error("Ableserunde nicht gefunden.");
     const day = today();
     if (record.due < day) throw new Error("Die Ablesefrist ist abgelaufen.");
     const rows = deliveryRows(round).filter((row) => editableShipmentRow(row, day));
-    const editableIds = new Set(rows.map((row) => row.id));
-    if (revision !== shipmentRevision(rows) || requestIds.some((id) => !editableIds.has(id))) {
-      throw new Error("Der Versand wurde zwischenzeitlich geändert. Bitte prüfen Sie die Auswahl erneut.");
+    const available = rows.filter((row) => row.list_id === null);
+    const availableIds = new Set(available.map((row) => row.id));
+    if (revision !== shipmentRevision(rows) || requestIds.some((id) => !availableIds.has(id))) {
+      throw new Error("Die Auswahl wurde zwischenzeitlich geändert. Bitte prüfen Sie die freien Zähler erneut.");
     }
     const selected = new Set(requestIds);
-    const findDraft = database.prepare(`
-      SELECT l.id FROM reading_lists l JOIN readers r ON r.id=l.reader_id
-      LEFT JOIN reading_list_email e ON e.list_id=l.id
-      WHERE l.round_id=? AND l.reader_id=? AND l.email=r.email AND l.shared_at IS NULL
-        AND (e.state IS NULL OR e.state='failed') ORDER BY l.id LIMIT 1
-    `);
+    if (!selected.size) throw new Error("Bitte mindestens einen Zähler auswählen.");
     const createDraft = database.prepare(`
       INSERT INTO reading_lists(round_id,reader_id,token,name,email)
       SELECT ?,id,?,name,email FROM readers WHERE id=? RETURNING id
     `);
     const add = database.prepare("INSERT INTO reading_list_requests(request_id,list_id) VALUES (?,?)");
-    const remove = database.prepare("DELETE FROM reading_list_requests WHERE request_id=? AND list_id=?");
-    let changes = 0;
-    for (const row of rows) {
-      if (selected.has(row.id) && row.list_id === null) {
-        const draft = findDraft.get(round, row.reader_id) ??
-          createDraft.get(round, randomBytes(32).toString("base64url"), row.reader_id);
+    const created = new Map<number, number>();
+    for (const row of available) {
+      if (!selected.has(row.id)) continue;
+      let listId = created.get(row.reader_id);
+      if (listId === undefined) {
+        const draft = createDraft.get(round, randomBytes(32).toString("base64url"), row.reader_id);
         if (!draft) throw new Error("Ablesekontakt nicht gefunden.");
-        add.run(row.id, draft.id);
-        changes++;
-      } else if (!selected.has(row.id) && row.list_id !== null) {
-        remove.run(row.id, row.list_id);
-        changes++;
+        listId = Number(draft.id);
+        created.set(row.reader_id, listId);
       }
+      add.run(row.id, listId);
     }
-    if (changes) {
-      database.prepare(`
-        DELETE FROM reading_lists WHERE round_id=? AND shared_at IS NULL
-        AND id NOT IN (SELECT list_id FROM reading_list_requests)
-        AND id NOT IN (SELECT list_id FROM reading_list_email WHERE state<>'failed')
-      `).run(round);
-      audit(database, actor, "Versandauswahl gespeichert", String(round));
+    const ids = Array.from(created.values());
+    audit(database, actor, "Neue Ableselisten erstellt", ids.join(", "));
+    return ids;
+  });
+}
+
+// Explicitly release an unpublished draft's meters for a new selection.
+export function discardReadingDraft(round: number, list: number, actor: number, revision: string) {
+  transaction((database) => {
+    if (!activeRound(round)) throw new Error("Ableserunde nicht gefunden.");
+    const day = today();
+    const rows = deliveryRows(round);
+    if (revision !== shipmentRevision(rows.filter((row) => editableShipmentRow(row, day)))) {
+      throw new Error("Die Ableseliste wurde geändert. Bitte laden Sie die Seite neu.");
     }
+    const draft = database.prepare(`
+      SELECT l.id FROM reading_lists l
+      LEFT JOIN reading_list_email e ON e.list_id=l.id
+      WHERE l.id=? AND l.round_id=? AND l.shared_at IS NULL AND e.state IS NULL
+    `).get(list, round);
+    if (!draft || !rows.some((row) => row.list_id === list) ||
+        rows.some((row) => row.list_id === list && (row.submitted_at !== null || !editableShipmentRow(row, day)))) {
+      throw new Error("Nur offene, noch nicht freigegebene Entwürfe können aufgelöst werden.");
+    }
+    database.prepare("DELETE FROM reading_lists WHERE id=? AND round_id=?").run(list, round);
+    audit(database, actor, "Ableselistenentwurf aufgelöst", String(list));
   });
 }
 

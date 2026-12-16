@@ -13,7 +13,7 @@ import { defaultReadingEmailDraft, readingEmailMessage } from "@/lib/reading-ema
 import EmailWorkspace from "./email-workspace";
 import ShipmentSelection from "./shipment-selection";
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; error?: string; filter?: string; queue?: string; shared?: string; emailList?: string; draftSaved?: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; created?: string; error?: string; filter?: string; queue?: string; shared?: string; emailList?: string; draftSaved?: string }> };
 
 export default async function DeliveryPage({ params, searchParams }: Props) {
   const staff = await staffSession();
@@ -23,7 +23,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
   if (!Number.isSafeInteger(id) || id < 1) notFound();
   const round = activeRound(id);
   if (!round) notFound();
-  const { saved, error, filter, shared, emailList, draftSaved } = await searchParams;
+  const { saved, created, error, filter, shared, emailList, draftSaved } = await searchParams;
   const day = today();
   const rows = deliveryRows(id).map((row) => ({ ...row, state: status(row, day) }));
   const groups = readingEmailLists(id);
@@ -32,7 +32,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
     id: row.id, meter: row.meter_id, number: row.number, name: row.name,
     location: [row.unit_name || row.unit_number, row.location].filter(Boolean).join(" · "),
     reader: row.reader_name, email: row.reader_email, state: row.state,
-    editable: editableShipmentRow(row, day), prepared: row.list_id !== null,
+    editable: editableShipmentRow(row, day), prepared: row.list_id !== null, listId: row.list_id,
   }));
   const canManage = canManageStaff(staff);
   const base = readingOrigin();
@@ -62,6 +62,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
     <h1>Versand vorbereiten</h1>
     <p>{round.title} · Frist {deadline}</p>
     {saved && <p className="notice" role="status">Ableselisten aktualisiert.</p>}
+    {created && <p className="notice" role="status">{Number(created) === 1 ? "Neue Ableseliste erstellt." : `${Number(created)} neue Ableselisten erstellt.`}</p>}
     {error && <p className="notice" role="alert">{error}</p>}
     {local && <p className="notice">Die Links verwenden die lokale Adresse. Vor dem externen Versand muss eine erreichbare Leseadresse eingerichtet sein.</p>}
     {expired && <p className="notice">Die Ablesefrist ist abgelaufen.</p>}
@@ -109,6 +110,12 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
                 <Image src={group.qr} alt={`QR-Code zur Ableseliste für ${group.name}`} width={160} height={160} unoptimized />
                 <p><a href={group.qr} download={`PIMO-Ableseliste-${id}-${group.id}.png`}>QR-Code herunterladen</a></p>
               </div> : !expired && group.open === 0 && <p className="meta">Für diese Ableseliste sind keine Zählerstände offen.</p>}
+              {!group.published && !group.state && group.assigned.length > 0 && group.assigned.every((row) => editableShipmentRow(row, day)) && <form className="account-operation" action="/api/delivery-discard-draft" method="post">
+                <input type="hidden" name="id" value={group.id} /><input type="hidden" name="round" value={id} />
+                <input type="hidden" name="revision" value={revision} />
+                <label><span><input name="confirm" type="checkbox" required /> Entwurf auflösen und Zähler erneut zur Auswahl freigeben</span></label>
+                <button className="secondary">Entwurf auflösen</button>
+              </form>}
               {canManage && <form className="account-operation" action="/api/delivery-revoke" method="post">
                 <input type="hidden" name="id" value={group.id} /><input type="hidden" name="round" value={id} />
                 <label><span><input name="confirm" type="checkbox" required /> Listenlink und bisherige QR-Links dieser Liste sperren</span></label>

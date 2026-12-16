@@ -9,7 +9,7 @@ import {
   logIn, logOut, manageStaff, origin, readingOrigin, setupKeyMatches, staffSession,
 } from "@/lib/auth";
 import { editMeter } from "@/lib/meter-details";
-import { assignReader, importReaders, prepareLists, revokeList, saveReader, shareReadingList } from "@/lib/readers";
+import { assignReader, discardReadingDraft, importReaders, prepareLists, revokeList, saveReader, shareReadingList } from "@/lib/readers";
 import { queueReadingEmails, saveReadingEmailDraft, sendReadingEmails, updateReadingRecipient } from "@/lib/reading-email";
 import { createMeter } from "@/lib/meter-create";
 import { dateIso, decimal, importMeters } from "@/lib/meter-import";
@@ -163,6 +163,7 @@ export async function POST(request: Request, { params }: Context) {
       case "meter-edit":
       case "reader-save":
       case "reader-assign":
+      case "delivery-discard-draft":
       case "delivery-prepare":
       case "delivery-send":
       case "delivery-email-draft":
@@ -196,8 +197,13 @@ export async function POST(request: Request, { params }: Context) {
           } else if (action === "delivery-share") {
             shareReadingList(round, id, staff.id, field("revision"));
             return redirect(target + `?shared=${id}#ableseliste-${id}`);
+          } else if (action === "delivery-discard-draft") {
+            if (field("confirm") !== "on") throw new Error("Bitte das Auflösen des Entwurfs bestätigen.");
+            discardReadingDraft(round, id, staff.id, field("revision"));
+            return redirect(target + "?saved=1#empfaenger");
           } else {
-            prepareLists(round, staff.id, form.getAll("request").map(Number), field("revision"));
+            const ids = prepareLists(round, staff.id, form.getAll("request").map(Number), field("revision"));
+            return redirect(target + `?created=${ids.length}&emailList=${ids[0]}#emailversand`);
           }
           return redirect(target + "?saved=1");
         } catch (error) {
