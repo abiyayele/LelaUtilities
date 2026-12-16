@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { defaultReadingEmailDraft, readingEmailLimits, readingEmailMessage, type ReadingEmailDraft } from "@/lib/reading-email-template";
 
@@ -45,8 +45,11 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
   const first = groups.find((group) => group.id === initialList) ?? groups[0];
   const [selectedId, setSelectedId] = useState(first.id);
   const [draft, setDraft] = useState(() => initialDraft(first));
-  const [recipientId, setRecipientId] = useState(first.readerId);
-  const [recipientTouched, setRecipientTouched] = useState(false);
+  const [savingRecipient, setSavingRecipient] = useState(false);
+  const [refreshingRecipient, startRecipientRefresh] = useTransition();
+  const [recipientError, setRecipientError] = useState("");
+  const [expectedRecipientRevision, setExpectedRecipientRevision] = useState("");
+  const recipientLock = useRef(false);
   const [contactSearch, setContactSearch] = useState("");
   const [contactOpen, setContactOpen] = useState(false);
   const contactFieldId = useId();
@@ -56,13 +59,21 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
   const note = useRef<HTMLTextAreaElement>(null);
   const group = groups.find((item) => item.id === selectedId) ?? first;
   const baseline = initialDraft(group);
-  const recipient = (recipientTouched ? contacts.find((contact) => contact.id === recipientId) : undefined) ?? { id: group.readerId, name: group.name, email: group.email };
-  const recipientChanged = group.recipientEditable && (recipient.id !== group.readerId || recipient.name !== group.name || recipient.email !== group.email);
-  const dirty = recipientChanged || Object.keys(labels).some((key) => draft[key as keyof ReadingEmailDraft] !== baseline[key as keyof ReadingEmailDraft]);
+  const recipient = { id: group.readerId, name: group.name, email: group.email };
+  const recipientId = recipient.id;
+  const waitingForRecipient = Boolean(expectedRecipientRevision && expectedRecipientRevision !== group.draftRevision);
+  const busy = savingRecipient || refreshingRecipient || waitingForRecipient;
+  const dirty = Object.keys(labels).some((key) => draft[key as keyof ReadingEmailDraft] !== baseline[key as keyof ReadingEmailDraft]);
   const searchWords = contactSearch.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const matchingContacts = contacts.filter((contact) => searchWords.every((word) =>
     (contact.name + " " + contact.email).toLowerCase().includes(word)));
   const router = useRouter();
+  useEffect(() => {
+    if (expectedRecipientRevision && expectedRecipientRevision === group.draftRevision) {
+      recipientLock.current = false;
+      setExpectedRecipientRevision("");
+    }
+  }, [expectedRecipientRevision, group.draftRevision]);
   useEffect(() => {
     if (contactOpen) contactInput.current?.focus();
   }, [contactOpen]);
@@ -72,32 +83,47 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
   }
   const pending = groups.some((item) => item.pending);
   useEffect(() => {
-    if (!pending || dirty) return;
+    if (!pending || dirty || busy) return;
     const timer = window.setInterval(() => router.refresh(), 2500);
     return () => window.clearInterval(timer);
-  }, [pending, dirty, router]);
+  }, [pending, dirty, busy, router]);
   const preview = readingEmailMessage(draft, round, "#", group.id, {
     logo: "/petersen-logo.png", qr: group.previewQr,
   });
   const sendLabel = group.status === "E-Mail wartet auf Versand" ? "Versand fortsetzen" : "E-Mail senden";
 
   function select(next: Group) {
-    if (next.id === group.id) return;
+    if (busy || next.id === group.id) return;
     setSelectedId(next.id);
     setDraft(initialDraft(next));
-    setRecipientId(next.readerId);
-    setRecipientTouched(false);
+    setRecipientError("");
     closeContacts();
   }
 
-  function changeRecipient(id: number) {
+  async function changeRecipient(id: number) {
     const next = contacts.find((contact) => contact.id === id);
-    if (!next) return;
-    if (draft.greeting === defaultReadingEmailDraft(recipient.name).greeting) {
-      setDraft((current) => ({ ...current, greeting: defaultReadingEmailDraft(next.name).greeting }));
+    if (!next || busy || recipientLock.current || !group.recipientEditable) return;
+    if (next.id === recipient.id && next.name === recipient.name && next.email === recipient.email) return;
+    recipientLock.current = true;
+    setSavingRecipient(true);
+    setRecipientError("");
+    try {
+      const body = new URLSearchParams({ round: String(round.id), id: String(group.id), list: group.token, draftRevision: group.draftRevision, recipient: String(id) });
+      const response = await fetch("/api/delivery-recipient", { method: "POST", body, credentials: "same-origin", redirect: "error" });
+      const result = await response.json();
+      if (!response.ok || typeof result.draftRevision !== "string" || typeof result.name !== "string") {
+        throw new Error(result.error || "Empfänger konnte nicht gespeichert werden.");
+      }
+      setDraft((current) => current.greeting === defaultReadingEmailDraft(recipient.name).greeting
+        ? { ...current, greeting: defaultReadingEmailDraft(result.name).greeting } : current);
+      setExpectedRecipientRevision(result.draftRevision);
+      startRecipientRefresh(() => router.refresh());
+    } catch (error) {
+      recipientLock.current = false;
+      setRecipientError(error instanceof Error ? error.message : "Empfänger konnte nicht gespeichert werden.");
+    } finally {
+      setSavingRecipient(false);
     }
-    setRecipientId(id);
-    setRecipientTouched(true);
   }
 
   function change(key: keyof ReadingEmailDraft, value: string) {
@@ -118,10 +144,10 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
   return <section className="panel" id="emailversand">
     <div className="bar email-workspace-heading">
       <h2>Ableselisten und E-Mail-Versand</h2>
-      {smtpReady && sendable > 0 && <form action="/api/delivery-send" method="post">
+      {smtpReady && sendable > 0 && <form action="/api/delivery-send" method="post" onSubmit={(event) => { if (busy || dirty) event.preventDefault(); }}>
         <input type="hidden" name="round" value={round.id} />
         <input type="hidden" name="revision" value={revision} />
-        <button className="secondary" disabled={dirty}>{sendable === 1 ? "Einladung senden" : "Einladungen senden"}</button>
+        <button className="secondary" disabled={dirty || busy}>{sendable === 1 ? "Einladung senden" : "Einladungen senden"}</button>
       </form>}
     </div>
     {notice}
@@ -131,7 +157,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
       <section className="email-workspace-card" aria-labelledby="email-edit-title">
         <h3 id="email-edit-title">{group.editable ? "E-Mail bearbeiten" : "E-Mail"}</h3>
         {!group.recipientEditable && <p className="email-recipient"><strong>Empfänger</strong> {group.name}{group.email && <> · {group.email}</>}</p>}
-        <form action="/api/delivery-email-draft" method="post" className="email-draft-form">
+        <form action="/api/delivery-email-draft" method="post" className="email-draft-form" onSubmit={(event) => { if (busy) event.preventDefault(); }}>
           <input type="hidden" name="round" value={round.id} />
           <input type="hidden" name="id" value={group.id} />
           <input type="hidden" name="list" value={group.token} />
@@ -147,7 +173,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
               }
             }}>
               <label htmlFor={contactFieldId}>Empfänger</label>
-              <button id={contactFieldId} ref={contactTrigger} type="button" className="searchable-trigger"
+              <button id={contactFieldId} ref={contactTrigger} type="button" className="searchable-trigger" disabled={busy}
                 title={recipient.name + " · " + recipient.email} aria-expanded={contactOpen}
                 aria-controls={contactOpen ? contactFieldId + "-choices" : undefined}
                 onClick={() => contactOpen ? closeContacts() : setContactOpen(true)}>
@@ -174,7 +200,9 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
                 </div>
               </div>}
             </div>
-            {recipientTouched && <input type="hidden" name="recipient" value={recipientId} />}
+            {busy && <p className="meta" role="status">Empfänger wird gespeichert …</p>}
+            {recipientError && <p className="notice" role="alert">{recipientError}</p>}
+            {waitingForRecipient && !savingRecipient && !refreshingRecipient && <button type="button" className="secondary" onClick={() => startRecipientRefresh(() => router.refresh())}>Empfängerstatus erneut laden</button>}
           </>}
           <label>{labels.subject}<input name="subject" required readOnly={!group.editable} maxLength={readingEmailLimits.subject} value={draft.subject} onChange={(event) => change("subject", event.target.value)} /></label>
           <label>{labels.greeting}<input name="greeting" required readOnly={!group.editable} maxLength={readingEmailLimits.greeting} value={draft.greeting} onChange={(event) => change("greeting", event.target.value)} /></label>
@@ -190,19 +218,19 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
             </div>
             <div className="bar email-draft-tools">
               <button type="button" className="secondary" onClick={() => setDraft(defaultReadingEmailDraft(group.recipientEditable ? recipient.name : group.name))}>Standard wiederherstellen</button>
-              {dirty && <button type="button" className="secondary" onClick={() => { setDraft(baseline); setRecipientId(group.readerId); setRecipientTouched(false); closeContacts(); }}>Änderungen verwerfen</button>}
-              <button disabled={!dirty}>Entwurf speichern</button>
+              {dirty && <button type="button" className="secondary" onClick={() => { setDraft(baseline); closeContacts(); }}>Änderungen verwerfen</button>}
+              <button disabled={!dirty || busy}>Entwurf speichern</button>
             </div>
           </>}
         </form>
         {group.sent && <p className="email-sent" role="status">✓ Erfolgreich versandt</p>}
-        {smtpReady && group.canSend && <form action="/api/delivery-send" method="post" className="email-list-send">
+        {smtpReady && group.canSend && <form action="/api/delivery-send" method="post" onSubmit={(event) => { if (busy || dirty) event.preventDefault(); }} className="email-list-send">
           <input type="hidden" name="round" value={round.id} />
           <input type="hidden" name="id" value={group.id} />
           <input type="hidden" name="list" value={group.token} />
           <input type="hidden" name="revision" value={revision} />
           <input type="hidden" name="draftRevision" value={group.draftRevision} />
-          <button disabled={dirty}>{sendLabel}</button>
+          <button disabled={dirty || busy}>{sendLabel}</button>
         </form>}
       </section>
       <section className="email-workspace-card email-preview" aria-labelledby="email-preview-title">
@@ -216,7 +244,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
     <section className="email-workspace-card email-saved-lists" aria-labelledby="email-lists-title">
       <h3 id="email-lists-title">Gespeicherte Ableselisten</h3>
       <label>Ableseliste auswählen
-        <select value={group.id} disabled={dirty} onChange={(event) => {
+        <select value={group.id} disabled={dirty || busy} onChange={(event) => {
           const next = groups.find((item) => item.id === Number(event.target.value));
           if (next) select(next);
         }}>
@@ -226,7 +254,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
       <div className="table email-saved-table"><table>
         <thead><tr><th>Liste</th><th>Empfänger</th><th>Zähler</th><th>Status</th></tr></thead>
         <tbody>{groups.map((item) => <tr key={item.id}>
-          <td><button type="button" className="secondary" aria-pressed={item.id === group.id} disabled={dirty && item.id !== group.id} onClick={() => select(item)}>Liste {item.id}</button></td>
+          <td><button type="button" className="secondary" aria-pressed={item.id === group.id} disabled={busy || (dirty && item.id !== group.id)} onClick={() => select(item)}>Liste {item.id}</button></td>
           <td>{item.name}{item.email && <small className="muted-block">{item.email}</small>}</td>
           <td>{item.numbers.length}</td>
           <td aria-live={item.id === group.id ? "polite" : undefined}>{item.sent ? <span className="email-sent">✓ {item.status}</span> : item.status}</td>
@@ -234,7 +262,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
       </table></div>
       <h4>Zähler in Liste {group.id}</h4>
       <ul className="email-meter-numbers">{group.numbers.map((number, index) => <li key={index}>{number}</li>)}</ul>
-      {!dirty && group.sharingControls}
+      {!dirty && !busy && group.sharingControls}
     </section>
   </section>;
 }

@@ -10,7 +10,7 @@ import {
 } from "@/lib/auth";
 import { editMeter } from "@/lib/meter-details";
 import { assignReader, importReaders, prepareLists, revokeList, saveReader, shareReadingList } from "@/lib/readers";
-import { queueReadingEmails, saveReadingEmailDraft, sendReadingEmails } from "@/lib/reading-email";
+import { queueReadingEmails, saveReadingEmailDraft, sendReadingEmails, updateReadingRecipient } from "@/lib/reading-email";
 import { createMeter } from "@/lib/meter-create";
 import { dateIso, decimal, importMeters } from "@/lib/meter-import";
 import { activeRound, readingProblemLabel, readingProblemMaxLength, requests, setRoundRemoved, status, today, tokenPattern } from "@/lib/rounds";
@@ -154,6 +154,15 @@ export async function POST(request: Request, { params }: Context) {
       case "meter-edit":
       case "reader-save":
       case "reader-assign":
+      case "delivery-recipient": {
+        if (!staff) return denied();
+        try {
+          const result = updateReadingRecipient(round, { id, token: field("list"), draftRevision: field("draftRevision") }, Number(field("recipient")), staff.id);
+          return Response.json(result);
+        } catch (error) {
+          return Response.json({ error: error instanceof Error && !("code" in error) ? error.message : "Empfänger konnte nicht gespeichert werden." }, { status: 409 });
+        }
+      }
       case "delivery-prepare":
       case "delivery-send":
       case "delivery-email-draft":

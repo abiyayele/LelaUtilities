@@ -65,7 +65,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
     {error && <p className="notice" role="alert">{error}</p>}
     {local && <p className="notice">Die Links verwenden die lokale Adresse. Vor dem externen Versand muss eine erreichbare Leseadresse eingerichtet sein.</p>}
     {expired && <p className="notice">Die Ablesefrist ist abgelaufen.</p>}
-    <ShipmentSelection key={revision} round={id} rows={shipmentRows} revision={revision} initialFilter={filter} canManage={canManage}>
+    <ShipmentSelection key={JSON.stringify(rows.filter((row) => editableShipmentRow(row, day)).map((row) => [row.id, row.list_id]).sort((a, b) => Number(a[0]) - Number(b[0])))} round={id} rows={shipmentRows} revision={revision} initialFilter={filter} canManage={canManage}>
       {recipients.length > 0 ? <EmailWorkspace
         round={{ ...round }} revision={revision} initialList={Number(emailList ?? shared)}
         smtpReady={smtpReady} sendable={sendable}

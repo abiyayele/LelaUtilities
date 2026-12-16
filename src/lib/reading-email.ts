@@ -56,6 +56,33 @@ function openTokens(round: number) {
 
 type DraftTarget = { id: number; token: string; draftRevision: string };
 
+export function updateReadingRecipient(round: number, target: DraftTarget, readerId: number, actor: number) {
+  if (!Number.isSafeInteger(readerId) || readerId < 1) throw new Error("Ungültiger Empfänger.");
+  return transaction((database) => {
+    const list = readingEmailLists(round).find((item) => item.id === target.id && item.token === target.token);
+    if (!activeRound(round) || !list || !openTokens(round).has(target.token) || list.shared_at || list.state) {
+      throw new Error("Der Empfänger kann nicht mehr geändert werden.");
+    }
+    if ((list.draft_revision ?? "") !== target.draftRevision) {
+      throw new Error("Die Ableseliste wurde geändert. Bitte laden Sie die Seite neu.");
+    }
+    const contact = database.prepare("SELECT id,name,email FROM readers WHERE id=?").get(readerId) as { id: number; name: string; email: string } | undefined;
+    if (!contact || !validReadingRecipient(contact.email, contact.email)) throw new Error("Der Kontakt benötigt eine gültige E-Mail-Adresse.");
+    const draft = list.draft ?? defaultReadingEmailDraft(list.name);
+    if (draft.greeting === defaultReadingEmailDraft(list.name).greeting) {
+      draft.greeting = defaultReadingEmailDraft(contact.name).greeting;
+    }
+    const revision = randomUUID();
+    database.prepare("UPDATE reading_lists SET reader_id=?,name=?,email=? WHERE id=?").run(contact.id, contact.name, contact.email, list.id);
+    database.prepare(`
+      INSERT INTO reading_list_email_drafts(list_id,content,revision) VALUES (?,?,?)
+      ON CONFLICT(list_id) DO UPDATE SET content=excluded.content,revision=excluded.revision
+    `).run(list.id, JSON.stringify(draft), revision);
+    audit(database, actor, "Empfänger der Ableseliste geändert", String(list.id));
+    return { name: contact.name, email: contact.email, id: contact.id, draftRevision: revision };
+  });
+}
+
 export function saveReadingEmailDraft(round: number, target: DraftTarget, form: FormData, actor: number) {
   const draft = {} as ReadingEmailDraft;
   for (const key of Object.keys(readingEmailLimits) as (keyof ReadingEmailDraft)[]) {
@@ -73,19 +100,6 @@ export function saveReadingEmailDraft(round: number, target: DraftTarget, form: 
     }
     if ((list.draft_revision ?? "") !== target.draftRevision) {
       throw new Error("Der E-Mail-Entwurf wurde geändert. Bitte laden Sie die Seite neu.");
-    }
-    const requested = form.get("recipient");
-    if (requested !== null) {
-      const readerId = Number(requested);
-      if (!Number.isSafeInteger(readerId) || readerId < 1) throw new Error("Ungültiger Empfänger.");
-      const contact = database.prepare("SELECT id,name,email FROM readers WHERE id=?").get(readerId) as { id: number; name: string; email: string } | undefined;
-      if (!contact) throw new Error("Ablesekontakt nicht gefunden.");
-      if (readerId !== list.reader_id || contact.name !== list.name || contact.email !== list.email) {
-        if (list.shared_at || list.state) throw new Error("Der Empfänger kann nach Freigabe oder Versand nicht geändert werden.");
-        if (!validReadingRecipient(contact.email, contact.email)) throw new Error("Der Kontakt benötigt eine gültige E-Mail-Adresse.");
-        database.prepare("UPDATE reading_lists SET reader_id=?,name=?,email=? WHERE id=?").run(contact.id, contact.name, contact.email, list.id);
-        audit(database, actor, "Empfänger der Ableseliste geändert", String(list.id));
-      }
     }
     database.prepare(`
       INSERT INTO reading_list_email_drafts(list_id,content,revision) VALUES (?,?,?)
