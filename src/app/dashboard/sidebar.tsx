@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Image from "next/image";
+import Brand from "@/app/brand";
 import { uiText, type UiLanguage } from "@/lib/ui-language";
 
 const icons = {
@@ -12,10 +14,9 @@ const icons = {
   contacts: "M5 4h15v16H5z M3 8h4m-4 4h4m-4 4h4 M13 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm-4 6a4 4 0 0 1 8 0",
   team: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-6 8a6 6 0 0 1 12 0m2-14a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3 5",
   data: "M20 6c0 2-3.6 3-8 3s-8-1-8-3 3.6-3 8-3 8 1 8 3zm0 0v12c0 2-3.6 3-8 3s-8-1-8-3V6m0 6c0 2 3.6 3 8 3s8-1 8-3",
-  account: "M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm-7 9a7 7 0 0 1 14 0",
+  account: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm-9 10a6 6 0 0 1 12 0",
   logout: "M10 4H4v16h6m4-12 4 4-4 4m-5-4h11",
   toggle: "M5 8l4 4-4 4m7-8 4 4-4 4",
-  more: "M4 12h.01M12 12h.01M20 12h.01",
   menu: "M4 6h16M4 12h16M4 18h16",
 };
 
@@ -52,8 +53,6 @@ type Props = {
 export default function Sidebar({ language, isAdmin, name, role, selectedSection, initiallyCollapsed, canCreate }: Props) {
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const more = useRef<HTMLDetailsElement>(null);
-  const moreTrigger = useRef<HTMLElement>(null);
   const importDialog = useRef<HTMLDialogElement>(null);
   const drawerTrigger = useRef<HTMLButtonElement>(null);
   const drawerClose = useRef<HTMLButtonElement>(null);
@@ -61,8 +60,9 @@ export default function Sidebar({ language, isAdmin, name, role, selectedSection
   const activeSection = sectionsByHash[hash] ?? selectedSection;
   const t = uiText(language);
   const toggleLabel = collapsed ? t("Menü ausklappen", "Expand sidebar") : t("Menü einklappen", "Collapse sidebar");
-  const moreLabel = t("Mehr", "More");
   const importLabel = t("Zähler importieren", "Import meters");
+  const accountLabel = t("Mein Konto", "My account");
+  const logoutLabel = t("Abmelden", "Sign out");
   const mainLinks = [
     { icon: "overview", href: "/dashboard", label: t("Übersicht", "Overview") },
     { icon: "rounds", href: "#ableserunden", label: t("Ableserunden", "Reading rounds") },
@@ -83,25 +83,14 @@ export default function Sidebar({ language, isAdmin, name, role, selectedSection
     if (drawerOpen) drawerClose.current?.focus();
   }, [drawerOpen]);
 
-  useEffect(() => {
-    function dismiss(event: PointerEvent) {
-      if (more.current?.open && event.target instanceof Node && !more.current.contains(event.target)) {
-        more.current.open = false;
-      }
-    }
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, []);
-
   function closeDrawer() {
     setDrawerOpen(false);
     drawerTrigger.current?.focus();
   }
 
   function renderLink({ icon, href, label }: { icon: keyof typeof icons; href: string; label: string }) {
-    return <a key={href} href={href} className="sidebar-link" aria-label={label}
+    return <a key={href} href={href} className="sidebar-link" aria-label={label} title={label}
       onClick={() => {
-        if (more.current) more.current.open = false;
         if (href === "#zaehlerbestand") expandInventory();
         if (drawerOpen) closeDrawer();
       }}
@@ -124,44 +113,39 @@ export default function Sidebar({ language, isAdmin, name, role, selectedSection
       if (event.key === "Escape" && drawerOpen && !event.defaultPrevented) closeDrawer();
     }}>
       <nav id="sidebar-content" className="sidebar-nav" aria-label={t("Hauptnavigation", "Main navigation")}>
-        <button className="sidebar-link sidebar-drawer-close" type="button" ref={drawerClose} onClick={closeDrawer}>
-          <Icon name="toggle" />{t("Menü schließen", "Close navigation")}
-        </button>
-        {renderLink(mainLinks[0])}
-        {canCreate && renderLink({ icon: "create", href: "#neue-runde", label: t("Runde erstellen", "Create round") })}
-        {mainLinks.slice(1).map(renderLink)}
-        <details className="sidebar-more" ref={more} onKeyDown={(event) => {
-          if (event.key === "Escape" && more.current?.open) {
-            event.preventDefault();
-            more.current.open = false;
-            moreTrigger.current?.focus();
-          }
-        }}>
-          <summary ref={moreTrigger} className="sidebar-link" aria-label={moreLabel}>
-            <Icon name="more" /><span className="sidebar-copy" aria-hidden="true">{moreLabel}</span>
-          </summary>
-          <div className="sidebar-menu">
-            <div className="sidebar-identity"><strong>{name}</strong><small>{role}</small></div>
-            {renderLink({ icon: "account", href: "/account", label: t("Mein Konto", "My account") })}
-            {isAdmin && <div className="sidebar-admin">
-              <p>{t("Verwaltung", "Administration")}</p>
-              {adminLinks.map(renderLink)}
-            </div>}
-            <form method="post" action="/api/logout">
-              <button className="sidebar-link"><Icon name="logout" />{t("Abmelden", "Sign out")}</button>
-            </form>
-          </div>
-        </details>
-        {isAdmin && <button className="sidebar-link sidebar-import" type="button" aria-label={importLabel} onClick={() => {
-          if (drawerOpen) closeDrawer();
-          importDialog.current?.showModal();
-        }}>
-          <Icon name="upload" /><span className="sidebar-copy" aria-hidden="true">{importLabel}</span>
-        </button>}
-        <button type="button" className="sidebar-link sidebar-toggle" onClick={toggle} aria-controls="sidebar-content"
-          aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel}>
-          <Icon name="toggle" /><span className="sidebar-copy" aria-hidden="true">{toggleLabel}</span>
-        </button>
+        <div className="sidebar-header">
+          <a className="sidebar-brand" href="/dashboard" aria-label="Petersen Immobilien Management" title="Petersen Immobilien Management">
+            <Brand decorative />
+            <Image className="sidebar-mark" src="/petersen-mark.png" alt="" width={73} height={145} unoptimized />
+          </a>
+          <button type="button" className="sidebar-link sidebar-toggle" onClick={toggle} aria-controls="sidebar-content"
+            aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel}><Icon name="toggle" /></button>
+          <button className="sidebar-link sidebar-drawer-close" type="button" ref={drawerClose} onClick={closeDrawer}
+            aria-label={t("Menü schließen", "Close navigation")} title={t("Menü schließen", "Close navigation")}><Icon name="toggle" /></button>
+        </div>
+        <div className="sidebar-links">
+          {renderLink(mainLinks[0])}
+          {canCreate && renderLink({ icon: "create", href: "#neue-runde", label: t("Runde erstellen", "Create round") })}
+          {mainLinks.slice(1).map(renderLink)}
+          {isAdmin && <button className="sidebar-link" type="button" aria-label={importLabel} title={importLabel} onClick={() => {
+            if (drawerOpen) closeDrawer();
+            importDialog.current?.showModal();
+          }}>
+            <Icon name="upload" /><span className="sidebar-copy" aria-hidden="true">{importLabel}</span>
+          </button>}
+        </div>
+        <div className="sidebar-footer">
+          {isAdmin && adminLinks.map(renderLink)}
+          <form method="post" action="/api/logout">
+            <button className="sidebar-link" aria-label={logoutLabel} title={logoutLabel}>
+              <Icon name="logout" /><span className="sidebar-copy" aria-hidden="true">{logoutLabel}</span>
+            </button>
+          </form>
+          <a href="/account" className="sidebar-link sidebar-profile" aria-label={accountLabel} title={accountLabel}>
+            <Icon name="account" />
+            <span className="sidebar-copy sidebar-identity" aria-hidden="true"><strong>{name}</strong><small>{role}</small></span>
+          </a>
+        </div>
       </nav>
     </aside>
     {isAdmin && <dialog className="meter-import-dialog no-print" ref={importDialog} aria-labelledby="import-title">

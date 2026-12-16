@@ -137,18 +137,13 @@ export default async function Dashboard({ searchParams }: {
     />
     <main className="staff-main">
       <header className="staff-header">
-        <Link href="/dashboard" className="staff-brand" aria-label={t("Petersen Immobilien Management – Zählerübersicht", "Petersen Immobilien Management – Meter overview")}>
-          <Brand decorative />
-        </Link>
-        <div className="bar staff-heading-actions">
-          <form action="/api/ui-language" method="post">
-            <input type="hidden" name="language" value={t("en", "de")} />
-            {round && <input type="hidden" name="round" value={round.id} />}
-            <button className="secondary" lang={t("en", "de")}>{t("English", "Deutsch")}</button>
-          </form>
-        </div>
+        <h1 className="staff-heading">{t("Übersicht", "Overview")}</h1>
+        <form action="/api/ui-language" method="post">
+          <input type="hidden" name="language" value={t("en", "de")} />
+          {round && <input type="hidden" name="round" value={round.id} />}
+          <button className="secondary" lang={t("en", "de")}>{t("English", "Deutsch")}</button>
+        </form>
       </header>
-      <h1 className="staff-heading">{t("Übersicht", "Overview")}</h1>
       {query.imported && <p className="notice" role="status">{Number(query.imported)} {t("Zähler verarbeitet", "meters processed")} · {Number(query.history)} {t("historische Ablesungen ergänzt", "historical readings added")}</p>}
       <div className="overview-grid">
         <section className="round-spotlight" aria-labelledby="spotlight-title">
