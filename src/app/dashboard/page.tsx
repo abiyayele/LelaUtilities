@@ -170,12 +170,12 @@ export default async function Dashboard({ searchParams }: {
             <h2 id="spotlight-title">{t("Laufende Ableserunden", "Active reading rounds")}</h2>
             {rounds.length > 0 && <a className="spotlight-secondary" href="#ableserunden">{t("Alle Runden", "View all rounds")}</a>}
           </div>
-          {activeRounds.length > 0 ? <ul className="spotlight-rounds">
-            {activeRounds.slice(0, 3).map((entry) => <li key={entry.id}>
+          {activeRounds.length > 0 ? <ul className="spotlight-rounds" tabIndex={activeRounds.length > 3 ? 0 : undefined} aria-labelledby="spotlight-title">
+            {activeRounds.map((entry) => <li key={entry.id}>
               <div className="spotlight-round-heading">
                 <div>
-                  <Link href={`/dashboard?round=${entry.id}#rundendetails`} aria-current={round?.id === entry.id ? "true" : undefined}>{entry.property_name}</Link>
-                  <p className="spotlight-subtitle">{entry.title} · {t("Frist", "Due")} <time dateTime={entry.due}>{dateLabel(entry.due)}</time></p>
+                  <Link href={`/dashboard?round=${entry.id}#rundendetails`} aria-current={round?.id === entry.id ? "true" : undefined} title={entry.property_name}>{entry.property_name}</Link>
+                  <p className="spotlight-subtitle" title={entry.title}><span>{entry.title}</span><time dateTime={entry.due}>{t("Frist", "Due")} {dateLabel(entry.due)}</time></p>
                 </div>
                 <span className="spotlight-status" data-overdue={entry.overdue > 0}>
                   {formatCount.format(entry.overdue || entry.open)} {entry.overdue ? t("überfällig", "overdue") : t("offen", "open")}
@@ -351,6 +351,7 @@ export default async function Dashboard({ searchParams }: {
       {properties.length > 0 && <section id="neue-runde" className="panel">
         <h2>{t("Ableserunde erstellen", "Create reading round")}</h2>
         <RoundForm
+          key={property?.property_number ?? properties[0].property_number}
           properties={properties.map((item) => ({ ...item }))}
           contacts={readers().map((contact) => ({ ...contact }))}
           initialProperty={property?.property_number ?? properties[0].property_number}

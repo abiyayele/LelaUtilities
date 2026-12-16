@@ -1,5 +1,5 @@
 import { parse } from "csv-parse/sync";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { audit } from "./auth";
 import { db, transaction } from "./database";
 import { activeRound, status, today } from "./rounds";
@@ -102,6 +102,7 @@ export function assignReader(property: string, meter: number, reader: number, ac
 export type DeliveryRow = {
   id: number; meter_id: number; number: string; name: string; location: string; unit_name: string; unit_number: string;
   reader_id: number | null; reader_name: string | null; reader_email: string | null; token: string | null;
+  list_id: number | null; email_state: string | null;
   due: string; problem: string | null; submitted_at: string | null; revoked: number;
 };
 
@@ -110,7 +111,7 @@ export function deliveryRows(round: number) {
     SELECT q.id,q.meter_id,q.problem,q.submitted_at,q.revoked,r.due,
            m.number,m.name,m.location,m.unit_name,m.unit_number,
            COALESCE(l.reader_id,d.id) AS reader_id, COALESCE(l.name,d.name) AS reader_name,
-           COALESCE(l.email,d.email) AS reader_email, l.token
+           COALESCE(l.email,d.email) AS reader_email, l.token,l.id AS list_id,e.state AS email_state
     FROM requests q
     JOIN rounds r ON r.id=q.round_id
     JOIN meters m ON m.id=q.meter_id
@@ -120,31 +121,66 @@ export function deliveryRows(round: number) {
     LEFT JOIN readers d ON d.id=COALESCE(rr.reader_id,mr.reader_id,pr.reader_id)
     LEFT JOIN reading_list_requests j ON j.request_id=q.id
     LEFT JOIN reading_lists l ON l.id=j.list_id
+    LEFT JOIN reading_list_email e ON e.list_id=l.id
     WHERE q.round_id=? ORDER BY reader_name,m.number,m.name
   `).all(round) as DeliveryRow[];
 }
 
-export function prepareLists(round: number, actor: number) {
+export function editableShipmentRow(row: DeliveryRow, day: string): row is DeliveryRow & { reader_id: number } {
+  return row.reader_id !== null && status(row, day) === "Offen" && (row.email_state === null || row.email_state === "failed");
+}
+
+export function shipmentRevision(rows: DeliveryRow[]) {
+  const membership = rows.slice().sort((a, b) => a.id - b.id)
+    .map((row) => [row.id, row.reader_id, row.reader_email, row.list_id]);
+  return createHash("sha256").update(JSON.stringify(membership)).digest("hex");
+}
+
+export function prepareLists(round: number, actor: number, requestIds: number[], revision: string) {
   transaction((database) => {
     const record = activeRound(round);
     if (!record) throw new Error("Ableserunde nicht gefunden.");
     const day = today();
     if (record.due < day) throw new Error("Die Ablesefrist ist abgelaufen.");
-    const ensure = database.prepare(`
-      INSERT INTO reading_lists(round_id,reader_id,token,name,email)
-      SELECT ?,id,?,name,email FROM readers WHERE id=?
-      ON CONFLICT(round_id,reader_id) DO NOTHING
-    `);
-    const add = database.prepare(`
-      INSERT INTO reading_list_requests(request_id,list_id)
-      SELECT ?,id FROM reading_lists WHERE round_id=? AND reader_id=?
-    `);
-    const rows = deliveryRows(round).filter((row) => row.reader_id && !row.token && status(row, day) === "Offen");
-    for (const row of rows) {
-      ensure.run(round, randomBytes(32).toString("base64url"), row.reader_id);
-      add.run(row.id, round, row.reader_id);
+    const rows = deliveryRows(round).filter((row) => editableShipmentRow(row, day));
+    const editableIds = new Set(rows.map((row) => row.id));
+    if (revision !== shipmentRevision(rows) || requestIds.some((id) => !editableIds.has(id))) {
+      throw new Error("Der Versand wurde zwischenzeitlich geändert. Bitte prüfen Sie die Auswahl erneut.");
     }
-    if (rows.length) audit(database, actor, "Ableselisten vorbereitet", String(round));
+    const selected = new Set(requestIds);
+    const findDraft = database.prepare(`
+      SELECT l.id FROM reading_lists l JOIN readers r ON r.id=l.reader_id
+      LEFT JOIN reading_list_email e ON e.list_id=l.id
+      WHERE l.round_id=? AND l.reader_id=? AND l.email=r.email
+        AND (e.state IS NULL OR e.state='failed') ORDER BY l.id LIMIT 1
+    `);
+    const createDraft = database.prepare(`
+      INSERT INTO reading_lists(round_id,reader_id,token,name,email)
+      SELECT ?,id,?,name,email FROM readers WHERE id=? RETURNING id
+    `);
+    const add = database.prepare("INSERT INTO reading_list_requests(request_id,list_id) VALUES (?,?)");
+    const remove = database.prepare("DELETE FROM reading_list_requests WHERE request_id=? AND list_id=?");
+    let changes = 0;
+    for (const row of rows) {
+      if (selected.has(row.id) && row.list_id === null) {
+        const draft = findDraft.get(round, row.reader_id) ??
+          createDraft.get(round, randomBytes(32).toString("base64url"), row.reader_id);
+        if (!draft) throw new Error("Ablesekontakt nicht gefunden.");
+        add.run(row.id, draft.id);
+        changes++;
+      } else if (!selected.has(row.id) && row.list_id !== null) {
+        remove.run(row.id, row.list_id);
+        changes++;
+      }
+    }
+    if (changes) {
+      database.prepare(`
+        DELETE FROM reading_lists WHERE round_id=?
+        AND id NOT IN (SELECT list_id FROM reading_list_requests)
+        AND id NOT IN (SELECT list_id FROM reading_list_email WHERE state<>'failed')
+      `).run(round);
+      audit(database, actor, "Versandauswahl gespeichert", String(round));
+    }
   });
 }
 

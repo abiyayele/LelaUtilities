@@ -12,6 +12,43 @@ const meterSchema = (table: string) => `
     );
 `;
 
+const readingListSchema = (table: string) => `
+    CREATE TABLE ${table} (
+      id INTEGER PRIMARY KEY, round_id INTEGER NOT NULL REFERENCES rounds(id) ON DELETE CASCADE,
+      reader_id INTEGER NOT NULL REFERENCES readers(id), token TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL, email TEXT NOT NULL
+    );
+`;
+
+function hasOneListPerReader(database: DatabaseSync) {
+  return database.prepare(`
+    SELECT 1 FROM pragma_index_list('reading_lists') AS i
+    WHERE i.origin='u' AND (SELECT COUNT(*) FROM pragma_index_info(i.name))=2
+  `).get();
+}
+
+function migrateReadingLists(database: DatabaseSync) {
+  database.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
+  try {
+    if (hasOneListPerReader(database)) {
+      database.exec(`
+        ${readingListSchema("reading_lists_by_shipment")}
+        INSERT INTO reading_lists_by_shipment(id,round_id,reader_id,token,name,email)
+          SELECT id,round_id,reader_id,token,name,email FROM reading_lists;
+        DROP TABLE reading_lists;
+        ALTER TABLE reading_lists_by_shipment RENAME TO reading_lists;
+      `);
+      if (database.prepare("PRAGMA foreign_key_check").get()) throw new Error("Reading list migration found a foreign key violation");
+    }
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  } finally {
+    database.exec("PRAGMA foreign_keys = ON");
+  }
+}
+
 function migrateMeterRegisters(database: DatabaseSync) {
   database.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
   try {
@@ -93,11 +130,7 @@ export function db() {
       round_id INTEGER PRIMARY KEY REFERENCES rounds(id) ON DELETE CASCADE,
       reader_id INTEGER NOT NULL REFERENCES readers(id) ON DELETE CASCADE
     );
-    CREATE TABLE IF NOT EXISTS reading_lists (
-      id INTEGER PRIMARY KEY, round_id INTEGER NOT NULL REFERENCES rounds(id) ON DELETE CASCADE,
-      reader_id INTEGER NOT NULL REFERENCES readers(id), token TEXT NOT NULL UNIQUE,
-      name TEXT NOT NULL, email TEXT NOT NULL, UNIQUE(round_id,reader_id)
-    );
+    ${readingListSchema("IF NOT EXISTS reading_lists")}
     CREATE TABLE IF NOT EXISTS reading_list_requests (
       request_id INTEGER PRIMARY KEY REFERENCES requests(id) ON DELETE CASCADE,
       list_id INTEGER NOT NULL REFERENCES reading_lists(id) ON DELETE CASCADE
@@ -132,6 +165,8 @@ export function db() {
   if (!database.prepare("SELECT 1 FROM pragma_table_info('meters') WHERE name='register'").get()) {
     migrateMeterRegisters(database);
   }
+  if (hasOneListPerReader(database)) migrateReadingLists(database);
+  database.exec("CREATE INDEX IF NOT EXISTS reading_lists_round_reader ON reading_lists(round_id,reader_id)");
   database.exec("BEGIN IMMEDIATE");
   try {
     if (!database.prepare("SELECT 1 FROM pragma_table_info('requests') WHERE name='reading_date'").get()) {

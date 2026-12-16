@@ -217,10 +217,15 @@ summary { cursor: pointer; }
 .spotlight-header { flex-wrap: wrap; }
 .spotlight-subtitle { color: #d6d3cf; margin: .2rem 0 0; font-size: .85rem; overflow-wrap: anywhere; }
 .spotlight-header + .spotlight-subtitle { margin-top: .85rem; }
-.spotlight-rounds { list-style: none; padding: 0; margin: .5rem 0 0; }
-.spotlight-rounds li { padding: .65rem 0; border-bottom: 1px solid #494949; }
-.spotlight-rounds li:last-child { padding-bottom: 0; border-bottom: 0; }
-.spotlight-round-heading a { color: inherit; font-weight: 700; text-underline-offset: .18em; overflow-wrap: anywhere; }
+.spotlight-rounds { --round-row-height: 5rem; list-style: none; padding: 0; margin: .5rem 0 0; max-height: calc(3 * var(--round-row-height)); overflow-y: auto; overscroll-behavior-y: contain; scroll-snap-type: y proximity; }
+.spotlight-rounds[tabindex] { padding-right: .55rem; scrollbar-color: #888 #393939; scrollbar-width: thin; }
+.spotlight-rounds li { height: var(--round-row-height); padding: .55rem 0; border-bottom: 1px solid #494949; scroll-snap-align: start; }
+.spotlight-rounds li:last-child { border-bottom: 0; }
+.spotlight-round-heading > div { min-width: 0; }
+.spotlight-round-heading a, .spotlight-round-heading .spotlight-subtitle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spotlight-round-heading a { display: block; color: inherit; font-weight: 700; text-underline-offset: .18em; }
+.spotlight-round-heading .spotlight-subtitle { display: flex; align-items: baseline; gap: .45rem; }
+.spotlight-round-heading .spotlight-subtitle time { white-space: nowrap; }
 .spotlight-status { flex: none; border-radius: 1rem; padding: .2rem .55rem; background: #414141; color: #fff; font-size: .78rem; font-weight: 650; }
 .spotlight-status[data-overdue="true"] { background: var(--ui-amber-soft); color: var(--ui-amber); }
 .spotlight-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .65rem; margin-top: .45rem; color: #d6d3cf; font-size: .8rem; }
@@ -259,3 +264,20 @@ summary { cursor: pointer; }
 .meter-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .85rem; }
 .meter-inventory-heading { margin-bottom: .9rem; }
 .meter-inventory-heading h2 { margin: 0; }
+.searchable-select { position: relative; min-width: 0; }
+.searchable-select > label { margin-bottom: .3rem; }
+.searchable-select .searchable-trigger { background: white; color: var(--ui-ink); border: 1px solid var(--ui-control); border-radius: .4rem; width: 100%; padding: .6rem; font-weight: 500; text-align: left; display: flex; justify-content: space-between; gap: .65rem; }
+.searchable-trigger span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.searchable-menu { position: absolute; z-index: 4; left: 0; right: 0; top: calc(100% + .25rem); padding: .4rem; background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: .55rem; box-shadow: 0 12px 24px rgb(34 24 48 / 12%); }
+.searchable-menu input { width: 100%; }
+.searchable-options { display: grid; gap: .15rem; overflow-y: auto; max-height: 12rem; margin-top: .35rem; padding: .15rem; }
+.searchable-options button { width: 100%; text-align: left; border-radius: .35rem; background: transparent; color: var(--ui-ink); font-weight: 500; padding: .45rem .55rem; overflow-wrap: anywhere; }
+.searchable-options button:is(:hover, :focus-visible), .searchable-options button[aria-pressed="true"] { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.shipment-filters { padding: 0; border: 0; text-align: left; cursor: pointer; background: transparent; color: var(--ui-accent); }
+.shipment-filters:hover, .shipment-filters[aria-pressed="true"] { background: transparent; text-decoration: underline; }
+.shipment-controls { justify-content: flex-start; }
+.shipment-controls label { display: flex; align-items: center; gap: .4rem; }
+.shipment-controls button:disabled { opacity: .55; cursor: default; }
+.shipment-select { width: 2rem; }
+.shipment-outbox { border: 0; padding: 0; margin: 0; min-width: 0; }
+.shipment-outbox button:disabled { opacity: .55; cursor: default; }

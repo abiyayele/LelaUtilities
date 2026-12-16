@@ -177,7 +177,9 @@ export async function POST(request: Request, { params }: Context) {
             const actor = staff.id;
             after(() => sendReadingEmails(round, actor));
             return redirect(target + "?queue=1#emailversand");
-          } else prepareLists(round, staff.id);
+          } else {
+            prepareLists(round, staff.id, form.getAll("request").map(Number), field("revision"));
+          }
           return redirect(target + "?saved=1");
         } catch (error) {
           const message = error instanceof Error && !("code" in error) ? error.message : "Vorgang fehlgeschlagen.";
