@@ -151,9 +151,6 @@ export async function POST(request: Request, { params }: Context) {
           return redirect("/readers?" + new URLSearchParams({ error: message }) + "#kontakt-import");
         }
       }
-      case "meter-edit":
-      case "reader-save":
-      case "reader-assign":
       case "delivery-recipient": {
         if (!staff) return denied();
         try {
@@ -163,6 +160,9 @@ export async function POST(request: Request, { params }: Context) {
           return Response.json({ error: error instanceof Error && !("code" in error) ? error.message : "Empfänger konnte nicht gespeichert werden." }, { status: 409 });
         }
       }
+      case "meter-edit":
+      case "reader-save":
+      case "reader-assign":
       case "delivery-prepare":
       case "delivery-send":
       case "delivery-email-draft":
