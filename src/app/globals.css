@@ -305,7 +305,7 @@ summary { cursor: pointer; }
 
 .email-workspace-heading { margin-bottom: .85rem; }
 .email-workspace-heading h2 { margin: 0; }
-.email-workspace { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1fr) minmax(0, 1.1fr); align-items: start; gap: .75rem; }
+.email-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); align-items: start; gap: .75rem; }
 .email-workspace-card { min-width: 0; margin: 0; padding: .8rem; border: 1px solid var(--ui-line); border-radius: .8rem; }
 .email-workspace-card h3 { margin: 0 0 .65rem; font-size: 1.05rem; }
 .email-workspace-card h4 { margin: .9rem 0 .4rem; font-size: .9rem; }
@@ -328,14 +328,18 @@ summary { cursor: pointer; }
 .email-sharing summary { font-weight: 650; color: var(--ui-accent); margin-bottom: .5rem; }
 .email-preview { background: var(--ui-round-surface); }
 .email-preview-subject { margin: 0 0 .5rem; font-size: .875rem; font-weight: 700; overflow-wrap: anywhere; }
-.email-preview iframe { display: block; width: 100%; height: 35rem; border: 1px solid var(--ui-line); border-radius: .6rem; background: #fff; }
+.email-preview iframe { display: block; width: 100%; height: 48rem; border: 1px solid var(--ui-line); border-radius: .6rem; background: #fff; }
 .email-preview .meta { margin: .5rem 0 0; font-size: .82rem; }
 #emailversand button:disabled { opacity: .55; cursor: default; }
 @media (max-width: 960px) {
   .email-workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .email-workspace-card:first-child { grid-column: 1 / -1; }
   .email-list-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 }
-@media (max-width: 630px) {
+@media (max-width: 760px) {
   .email-workspace { grid-template-columns: minmax(0, 1fr); }
+  .email-preview iframe { height: 40rem; }
 }
+.email-saved-lists { margin-top: .9rem; }
+.email-saved-lists select { display: block; width: 100%; }
+.email-saved-table { margin-top: .75rem; max-height: 23rem; overflow: auto; }
+.email-sent { color: var(--ui-green); font-weight: 650; }

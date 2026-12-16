@@ -23,7 +23,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
   if (!Number.isSafeInteger(id) || id < 1) notFound();
   const round = activeRound(id);
   if (!round) notFound();
-  const { saved, error, filter, queue, shared, emailList, draftSaved } = await searchParams;
+  const { saved, error, filter, shared, emailList, draftSaved } = await searchParams;
   const day = today();
   const rows = deliveryRows(id).map((row) => ({ ...row, state: status(row, day) }));
   const groups = readingEmailLists(id);
@@ -71,7 +71,6 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
         smtpReady={smtpReady} sendable={sendable}
         notice={<>
           {draftSaved && <p className="notice" role="status">E-Mail-Entwurf gespeichert.</p>}
-          {queue && <p className="notice" role="status">Versand gestartet. <Link href={`/rounds/${id}/delivery${emailList ? `?emailList=${Number(emailList)}` : ""}#emailversand`}>Versandstatus aktualisieren</Link></p>}
         </>}
         groups={recipients.map((group) => {
           const { subject, text } = readingEmailMessage(group.draft ?? defaultReadingEmailDraft(group.name), round, group.url, group.id);
@@ -80,12 +79,14 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
           const emailStatus = group.state && {
             queued: "E-Mail wartet auf Versand",
             sending: group.stalled ? "Versandstatus unklar – vor erneutem Versand prüfen" : "E-Mail wird versandt",
-            sent: "E-Mail vom Mailserver angenommen",
+            sent: "Erfolgreich versandt",
             failed: "Versand fehlgeschlagen – erneuter Versuch möglich",
             uncertain: "Versandstatus unklar – vor erneutem Versand prüfen",
           }[group.state];
           return {
             id: group.id, name: group.name, email: group.email, token: group.token, numbers: group.assigned.map((row) => row.number),
+            pending: group.state === "queued" || (group.state === "sending" && !group.stalled),
+            sent: group.state === "sent",
             status: emailStatus ?? (group.published ? "Link freigegeben" : "Entwurf"),
             canSend: group.canSend, editable: group.open > 0 && (!group.state || group.state === "failed"),
             draft: group.draft, draftRevision: group.draft_revision ?? "", previewQr: group.qr ?? sampleQr, sampleQr: !group.qr,

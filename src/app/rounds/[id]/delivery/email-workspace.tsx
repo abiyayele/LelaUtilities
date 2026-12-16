@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { defaultReadingEmailDraft, readingEmailLimits, readingEmailMessage, type ReadingEmailDraft } from "@/lib/reading-email-template";
 
 type Group = {
@@ -10,6 +11,8 @@ type Group = {
   token: string;
   numbers: string[];
   status: string;
+  pending: boolean;
+  sent: boolean;
   draft: ReadingEmailDraft | null;
   draftRevision: string;
   editable: boolean;
@@ -43,6 +46,13 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
   const group = groups.find((item) => item.id === selectedId) ?? first;
   const baseline = initialDraft(group);
   const dirty = Object.keys(labels).some((key) => draft[key as keyof ReadingEmailDraft] !== baseline[key as keyof ReadingEmailDraft]);
+  const router = useRouter();
+  const pending = groups.some((item) => item.pending);
+  useEffect(() => {
+    if (!pending || dirty) return;
+    const timer = window.setInterval(() => router.refresh(), 2500);
+    return () => window.clearInterval(timer);
+  }, [pending, dirty, router]);
   const preview = readingEmailMessage(draft, round, "#", group.id, {
     logo: "/petersen-logo.png", qr: group.previewQr,
   });
@@ -82,18 +92,6 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
     {!smtpReady && <p className="meta">Direktversand benötigt SMTP und eine öffentliche HTTPS-Leseadresse.</p>}
     {dirty && <p className="notice" role="status">Speichern oder verwerfen Sie die Änderungen vor dem Listenwechsel oder Versand.</p>}
     <div className="email-workspace">
-      <section className="email-workspace-card" aria-labelledby="email-lists-title">
-        <h3 id="email-lists-title">Ableselisten</h3>
-        <div className="email-list-options">
-          {groups.map((item) => <button key={item.id} type="button" className="email-list-option"
-            aria-pressed={item.id === group.id} disabled={dirty && item.id !== group.id} onClick={() => select(item)}>
-            <strong>Liste {item.id} · {item.name}</strong>
-            <span>{item.numbers.length} Zähler · {item.status}</span>
-          </button>)}
-        </div>
-        <h4>Zähler in Liste {group.id}</h4>
-        <ul className="email-meter-numbers">{group.numbers.map((number, index) => <li key={index}>{number}</li>)}</ul>
-      </section>
       <section className="email-workspace-card" aria-labelledby="email-edit-title">
         <h3 id="email-edit-title">{group.editable ? "E-Mail bearbeiten" : "E-Mail"}</h3>
         <p className="email-recipient"><strong>Empfänger</strong> {group.name}{group.email && <> · {group.email}</>}</p>
@@ -121,6 +119,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
             </div>
           </>}
         </form>
+        {group.sent && <p className="email-sent" role="status">✓ Erfolgreich versandt</p>}
         {smtpReady && group.canSend && <form action="/api/delivery-send" method="post" className="email-list-send">
           <input type="hidden" name="round" value={round.id} />
           <input type="hidden" name="id" value={group.id} />
@@ -137,6 +136,28 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
         {group.sampleQr && <p className="meta">Beispiel-QR. Beim Versand wird der QR-Code für diese Ableseliste eingesetzt.</p>}
       </section>
     </div>
-    {!dirty && group.sharingControls}
+    <section className="email-workspace-card email-saved-lists" aria-labelledby="email-lists-title">
+      <h3 id="email-lists-title">Gespeicherte Ableselisten</h3>
+      <label>Ableseliste auswählen
+        <select value={group.id} disabled={dirty} onChange={(event) => {
+          const next = groups.find((item) => item.id === Number(event.target.value));
+          if (next) select(next);
+        }}>
+          {groups.map((item) => <option key={item.id} value={item.id}>Liste {item.id} · {item.name} · {item.numbers.length} Zähler · {item.status}</option>)}
+        </select>
+      </label>
+      <div className="table email-saved-table"><table>
+        <thead><tr><th>Liste</th><th>Empfänger</th><th>Zähler</th><th>Status</th></tr></thead>
+        <tbody>{groups.map((item) => <tr key={item.id}>
+          <td><button type="button" className="secondary" aria-pressed={item.id === group.id} disabled={dirty && item.id !== group.id} onClick={() => select(item)}>Liste {item.id}</button></td>
+          <td>{item.name}{item.email && <small className="muted-block">{item.email}</small>}</td>
+          <td>{item.numbers.length}</td>
+          <td aria-live={item.id === group.id ? "polite" : undefined}>{item.sent ? <span className="email-sent">✓ {item.status}</span> : item.status}</td>
+        </tr>)}</tbody>
+      </table></div>
+      <h4>Zähler in Liste {group.id}</h4>
+      <ul className="email-meter-numbers">{group.numbers.map((number, index) => <li key={index}>{number}</li>)}</ul>
+      {!dirty && group.sharingControls}
+    </section>
   </section>;
 }
