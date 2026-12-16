@@ -1,0 +1,26 @@
+{
+  "id": "/app-start",
+  "name": "PIMO · Zählerablesung",
+  "short_name": "PIMO Utility",
+  "description": "Zählerablesung und Verwaltung",
+  "lang": "de",
+  "start_url": "/app-start",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f6f3",
+  "theme_color": "#5b4574",
+  "icons": [
+    {
+      "src": "/pimo-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pimo-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
