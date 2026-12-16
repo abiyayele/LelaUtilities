@@ -69,7 +69,8 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
       {recipients.length > 0 ? <EmailWorkspace
         round={{ ...round }} revision={revision} initialList={Number(emailList ?? shared)}
         smtpReady={smtpReady} sendable={sendable}
-        contacts={readers().filter((contact) => validReadingRecipient(contact.email, contact.email))}
+        contacts={readers().filter((contact) => validReadingRecipient(contact.email, contact.email))
+          .map(({ id, name, email }) => ({ id, name, email }))}
         notice={<>
           {draftSaved && <p className="notice" role="status">E-Mail-Entwurf gespeichert.</p>}
         </>}
