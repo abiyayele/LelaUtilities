@@ -1,0 +1,76 @@
+export const readingEmailLimits = { subject: 200, greeting: 180, message: 2000, note: 1000, signature: 400 } as const;
+
+export type ReadingEmailDraft = Record<keyof typeof readingEmailLimits, string>;
+type EmailRound = { title: string; due: string; property_name: string };
+const standardSignature = "Vielen Dank\nPetersen Immobilien Management";
+
+export function defaultReadingEmailDraft(name: string): ReadingEmailDraft {
+  return {
+    subject: "Zählerablesung für {Objekt} bis {Ablesefrist}",
+    greeting: `Guten Tag ${name},`,
+    message: "bitte melden Sie die offenen Zählerstände über Ihre Ableseliste. Eine Anmeldung ist nicht erforderlich.",
+    note: "",
+    signature: standardSignature,
+  };
+}
+
+function escapeHtml(value: string) {
+  const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return value.replace(/[&<>"']/g, (character) => entities[character]);
+}
+
+function lines(value: string) {
+  return escapeHtml(value).replace(/\n/g, "<br>");
+}
+
+export function readingEmailMessage(
+  draft: ReadingEmailDraft, round: EmailRound, url: string, listId: number,
+  images?: { logo: string; qr: string },
+) {
+  const deadline = round.due.split("-").reverse().join(".");
+  const property = round.property_name || round.title;
+  const resolve = (text: string) => text.replace(/\{(Objekt|Ablesefrist)\}/g, (_, key: string) =>
+    key === "Objekt" ? property : deadline);
+  const subject = resolve(draft.subject).replace(/\s+/g, " ").trim();
+  const greeting = resolve(draft.greeting);
+  const message = resolve(draft.message);
+  const note = resolve(draft.note);
+  const signature = resolve(draft.signature);
+  const link = escapeHtml(url);
+  return {
+    subject: `${subject} · Liste ${listId}`,
+    text: [`Zählerablesung\n${property}\nAblesefrist ${deadline}`, greeting, message, note,
+      `Ableseliste öffnen: ${url}`, signature].filter(Boolean).join("\n\n"),
+    html: `<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;background:#f6f5f2;color:#232323">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f6f5f2">
+  <tr><td align="center" style="padding:24px 12px">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background:#fff;border:1px solid #e6e0e9;border-radius:15px;font-family:Arial,sans-serif">
+      <tr><td style="padding:20px 30px 18px;border-bottom:1px solid #ebe6ee">
+        ${images ? `<img src="${escapeHtml(images.logo)}" width="178" alt="Petersen Immobilien Management" style="display:block;max-width:100%;height:auto;border:0">` : "<strong>Petersen Immobilien Management</strong>"}
+      </td></tr>
+      <tr><td style="padding:23px 30px 25px;color:#232323;font-size:15px;line-height:1.5">
+        <h1 style="margin:0 0 4px;font-size:34px;line-height:1.16;letter-spacing:-.7px">Zählerablesung</h1>
+        <p style="margin:0 0 14px;color:#535057;font-size:18px">${escapeHtml(property)}</p>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2edf7;border:1px solid #e9e0f0;border-radius:8px;color:#513969;font-size:14px;font-weight:bold">
+          <tr><td style="padding:9px 13px">Ablesefrist</td><td align="right" style="padding:9px 13px;font-size:16px;white-space:nowrap">${escapeHtml(deadline)}</td></tr>
+        </table>
+        <p style="margin:16px 0 4px">${lines(greeting)}</p>
+        <p style="margin:0 0 13px;color:#413c46">${lines(message)}</p>
+        ${note ? `<p style="margin:0 0 13px;color:#413c46">${lines(note)}</p>` : ""}
+        <p style="margin:0 0 16px"><a href="${link}" style="display:inline-block;padding:9px 19px;background:#5b4574;color:#fff;text-decoration:none;font-weight:bold;border-radius:7px">Ableseliste öffnen</a></p>
+        ${images ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#faf9fb;border:1px solid #ebe5ef;border-radius:9px">
+          <tr>
+            <td width="100" style="padding:8px"><img src="${escapeHtml(images.qr)}" width="100" height="100" alt="QR-Code zur Ableseliste" style="display:block;border:0"></td>
+            <td style="padding:8px 12px 8px 6px"><p style="margin:0 0 4px;font-size:15px"><strong>Mit einem anderen Gerät öffnen</strong></p><p style="margin:0;font-size:13px;color:#57515e">Scannen Sie den QR-Code mit Ihrer Kamera, um dieselbe Ableseliste zu öffnen.</p></td>
+          </tr>
+        </table>` : ""}
+        <p style="margin:16px 0 0;font-size:14px;color:#413c46">${signature === standardSignature ? "Vielen Dank<br><strong>Petersen Immobilien Management</strong>" : lines(signature)}</p>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body></html>`,
+  };
+}

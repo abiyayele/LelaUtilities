@@ -7,6 +7,7 @@ import { audit, readingOrigin } from "./auth";
 import { db, transaction } from "./database";
 import { deliveryRows, editableShipmentRow, shipmentRevision } from "./readers";
 import { activeRound, status, today } from "./rounds";
+import { defaultReadingEmailDraft, readingEmailLimits, readingEmailMessage, type ReadingEmailDraft } from "./reading-email-template";
 
 type EmailState = "queued" | "sending" | "sent" | "failed" | "uncertain";
 const sendingRounds = new Set<number>();
@@ -28,14 +29,19 @@ export function readingEmailAvailable() {
 export function readingEmailLists(round: number) {
   return db().prepare(`
     SELECT l.id,l.name,l.email,l.token,l.shared_at,r.email AS current_email,e.state,
+      d.content AS draft_json,d.revision AS draft_revision,
       (e.updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 minutes')) AS stalled
     FROM reading_lists l
     JOIN readers r ON r.id=l.reader_id
     LEFT JOIN reading_list_email e ON e.list_id=l.id
+    LEFT JOIN reading_list_email_drafts d ON d.list_id=l.id
     WHERE l.round_id=? ORDER BY l.id DESC
-  `).all(round) as {
+  `).all(round).map(({ draft_json, ...list }) => ({
+    ...list, draft: draft_json ? JSON.parse(String(draft_json)) as ReadingEmailDraft : null,
+  })) as {
     id: number; name: string; email: string; token: string; current_email: string; shared_at: string | null;
     state: EmailState | null; stalled: number | null;
+    draft: ReadingEmailDraft | null; draft_revision: string | null;
   }[];
 }
 
@@ -43,62 +49,40 @@ export function validReadingRecipient(email: string, currentEmail: string) {
   return emailPattern.test(email) && email.toLowerCase() === currentEmail.toLowerCase();
 }
 
-function escapeHtml(value: string) {
-  const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-  return value.replace(/[&<>"']/g, (character) => entities[character]);
-}
-
-export function readingEmailMessage(
-  name: string, round: { title: string; due: string; property_name: string }, url: string, listId: number,
-  images?: { logo: string; qr: string },
-) {
-  const deadline = round.due.split("-").reverse().join(".");
-  const property = round.property_name || round.title;
-  const instructions = "bitte melden Sie die offenen Zählerstände über Ihre Ableseliste. Eine Anmeldung ist nicht erforderlich.";
-  const greeting = `Guten Tag ${name},`;
-  const link = escapeHtml(url);
-  return {
-    subject: `Zählerablesung für ${property.replace(/\s+/g, " ").trim()} bis ${deadline} · Liste ${listId}`,
-    text: `Zählerablesung\n${property}\nAblesefrist ${deadline}\n\n${greeting}\n\n${instructions}\n\nAbleseliste öffnen: ${url}\n\nVielen Dank\nPetersen Immobilien Management`,
-    html: `<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="margin:0;background:#f6f5f2;color:#232323">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f6f5f2">
-  <tr><td align="center" style="padding:24px 12px">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background:#fff;border:1px solid #e6e0e9;border-radius:15px;font-family:Arial,sans-serif">
-      <tr><td style="padding:20px 30px 18px;border-bottom:1px solid #ebe6ee">
-        ${images ? `<img src="cid:${images.logo}" width="178" alt="Petersen Immobilien Management" style="display:block;max-width:100%;height:auto;border:0">` : "<strong>Petersen Immobilien Management</strong>"}
-      </td></tr>
-      <tr><td style="padding:23px 30px 25px;color:#232323;font-size:15px;line-height:1.5">
-        <h1 style="margin:0 0 4px;font-size:34px;line-height:1.16;letter-spacing:-.7px">Zählerablesung</h1>
-        <p style="margin:0 0 14px;color:#535057;font-size:18px">${escapeHtml(property)}</p>
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2edf7;border:1px solid #e9e0f0;border-radius:8px;color:#513969;font-size:14px;font-weight:bold">
-          <tr><td style="padding:9px 13px">Ablesefrist</td><td align="right" style="padding:9px 13px;font-size:16px;white-space:nowrap">${escapeHtml(deadline)}</td></tr>
-        </table>
-        <p style="margin:16px 0 4px">${escapeHtml(greeting)}</p>
-        <p style="margin:0 0 13px;color:#413c46">${instructions}</p>
-        <p style="margin:0 0 16px"><a href="${link}" style="display:inline-block;padding:9px 19px;background:#5b4574;color:#fff;text-decoration:none;font-weight:bold;border-radius:7px">Ableseliste öffnen</a></p>
-        ${images ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#faf9fb;border:1px solid #ebe5ef;border-radius:9px">
-          <tr>
-            <td width="100" style="padding:8px"><img src="cid:${images.qr}" width="100" height="100" alt="QR-Code zur Ableseliste" style="display:block;border:0"></td>
-            <td style="padding:8px 12px 8px 6px"><p style="margin:0 0 4px;font-size:15px"><strong>Mit einem anderen Gerät öffnen</strong></p><p style="margin:0;font-size:13px;color:#57515e">Scannen Sie den QR-Code mit Ihrer Kamera, um dieselbe Ableseliste zu öffnen.</p></td>
-          </tr>
-        </table>` : ""}
-        <p style="margin:16px 0 0;font-size:14px;color:#413c46">Vielen Dank<br><strong>Petersen Immobilien Management</strong></p>
-      </td></tr>
-    </table>
-  </td></tr>
-</table>
-</body></html>`,
-  };
-}
-
 function openTokens(round: number) {
   const day = today();
   return new Set(deliveryRows(round).filter((row) => status(row, day) === "Offen").map((row) => row.token));
 }
 
-export function queueReadingEmails(round: number, revision: string, target?: { id: number; token: string }) {
+type DraftTarget = { id: number; token: string; draftRevision: string };
+
+export function saveReadingEmailDraft(round: number, target: DraftTarget, form: FormData, actor: number) {
+  const draft = {} as ReadingEmailDraft;
+  for (const key of Object.keys(readingEmailLimits) as (keyof ReadingEmailDraft)[]) {
+    const raw = form.get(key);
+    if (typeof raw !== "string" || raw.length > readingEmailLimits[key] || (key !== "note" && !raw.trim()) ||
+        (key === "subject" && /[\r\n]/.test(raw))) {
+      throw new Error("Bitte prüfen Sie die Pflichtfelder und die Länge des E-Mail-Entwurfs.");
+    }
+    draft[key] = raw.trim().replace(/\r\n?/g, "\n");
+  }
+  transaction((database) => {
+    const list = readingEmailLists(round).find((item) => item.id === target.id && item.token === target.token);
+    if (!activeRound(round) || !list || !openTokens(round).has(target.token) || (list.state && list.state !== "failed")) {
+      throw new Error("Diese Ableseliste kann nicht mehr bearbeitet werden.");
+    }
+    if ((list.draft_revision ?? "") !== target.draftRevision) {
+      throw new Error("Der E-Mail-Entwurf wurde geändert. Bitte laden Sie die Seite neu.");
+    }
+    database.prepare(`
+      INSERT INTO reading_list_email_drafts(list_id,content,revision) VALUES (?,?,?)
+      ON CONFLICT(list_id) DO UPDATE SET content=excluded.content,revision=excluded.revision
+    `).run(list.id, JSON.stringify(draft), randomUUID());
+    audit(database, actor, "E-Mail-Entwurf gespeichert", String(list.id));
+  });
+}
+
+export function queueReadingEmails(round: number, revision: string, target?: DraftTarget) {
   if (!readingEmailAvailable()) throw new Error("SMTP oder die öffentliche HTTPS-Leseadresse fehlt.");
   if (!activeRound(round)) throw new Error("Ableserunde nicht gefunden.");
 
@@ -109,7 +93,14 @@ export function queueReadingEmails(round: number, revision: string, target?: { i
       throw new Error("Der Versand wurde zwischenzeitlich geändert. Bitte prüfen Sie die Auswahl erneut.");
     }
     const open = new Set(rows.filter((row) => status(row, day) === "Offen").map((row) => row.token));
-    const lists = readingEmailLists(round).filter((list) =>
+    const roundLists = readingEmailLists(round);
+    if (target) {
+      const current = roundLists.find((list) => list.id === target.id && list.token === target.token);
+      if (!current || (current.draft_revision ?? "") !== target.draftRevision) {
+        throw new Error("Der E-Mail-Entwurf wurde geändert. Bitte prüfen Sie ihn vor dem Versand erneut.");
+      }
+    }
+    const lists = roundLists.filter((list) =>
       (target ? list.id === target.id && list.token === target.token : !list.shared_at || list.state === "queued") &&
       open.has(list.token) && validReadingRecipient(list.email, list.current_email) &&
       (!list.state || list.state === "failed" || list.state === "queued"));
@@ -164,7 +155,9 @@ export async function sendReadingEmails(round: number, actor: number) {
             const result = await transport.sendMail({
               from: { name: "PIMO Zählerablesung", address: smtp.user },
               to: { name: list.name, address: list.email },
-              ...readingEmailMessage(list.name, currentRound, url, list.id, images),
+              ...readingEmailMessage(current.draft ?? defaultReadingEmailDraft(current.name), currentRound, url, list.id, {
+                logo: `cid:${images.logo}`, qr: `cid:${images.qr}`,
+              }),
               attachments: [
                 { filename: false, cid: images.logo, content: logo, contentType: "image/png", contentDisposition: "inline" },
                 { filename: false, cid: images.qr, content: qr, contentType: "image/png", contentDisposition: "inline" },

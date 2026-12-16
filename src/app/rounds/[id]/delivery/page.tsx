@@ -6,12 +6,14 @@ import QRCode from "qrcode";
 import { canManageStaff, readingOrigin, staffSession } from "@/lib/auth";
 import { deliveryRows, editableShipmentRow, shipmentRevision } from "@/lib/readers";
 import {
-  readingEmailAvailable, readingEmailLists, readingEmailMessage, validReadingRecipient,
+  readingEmailAvailable, readingEmailLists, validReadingRecipient,
 } from "@/lib/reading-email";
 import { activeRound, status, today } from "@/lib/rounds";
+import { defaultReadingEmailDraft, readingEmailMessage } from "@/lib/reading-email-template";
+import EmailWorkspace from "./email-workspace";
 import ShipmentSelection from "./shipment-selection";
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; error?: string; filter?: string; queue?: string; shared?: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; error?: string; filter?: string; queue?: string; shared?: string; emailList?: string; draftSaved?: string }> };
 
 export default async function DeliveryPage({ params, searchParams }: Props) {
   const staff = await staffSession();
@@ -21,7 +23,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
   if (!Number.isSafeInteger(id) || id < 1) notFound();
   const round = activeRound(id);
   if (!round) notFound();
-  const { saved, error, filter, queue, shared } = await searchParams;
+  const { saved, error, filter, queue, shared, emailList, draftSaved } = await searchParams;
   const day = today();
   const rows = deliveryRows(id).map((row) => ({ ...row, state: status(row, day) }));
   const groups = readingEmailLists(id);
@@ -49,6 +51,9 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
     return { ...group, assigned, open, url, qr, published, canSend };
   }));
   const smtpReady = readingEmailAvailable();
+  const sampleQr = recipients.some((group) => !group.qr)
+    ? await QRCode.toDataURL("https://ablesung.example.test/reading-list/vorschau", { width: 240, margin: 4, errorCorrectionLevel: "M" })
+    : "";
   const sendable = recipients.filter((group) => group.canSend && (!group.shared_at || group.state === "queued")).length;
 
   return <main className="staff-main account-admin">
@@ -61,63 +66,58 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
     {local && <p className="notice">Die Links verwenden die lokale Adresse. Vor dem externen Versand muss eine erreichbare Leseadresse eingerichtet sein.</p>}
     {expired && <p className="notice">Die Ablesefrist ist abgelaufen.</p>}
     <ShipmentSelection key={revision} round={id} rows={shipmentRows} revision={revision} initialFilter={filter} canManage={canManage}>
-    <section className="panel" id="emailversand">
-      <div className="bar">
+      {recipients.length > 0 ? <EmailWorkspace
+        round={{ ...round }} revision={revision} initialList={Number(emailList ?? shared)}
+        smtpReady={smtpReady} sendable={sendable}
+        notice={<>
+          {draftSaved && <p className="notice" role="status">E-Mail-Entwurf gespeichert.</p>}
+          {queue && <p className="notice" role="status">Versand gestartet. <Link href={`/rounds/${id}/delivery${emailList ? `?emailList=${Number(emailList)}` : ""}#emailversand`}>Versandstatus aktualisieren</Link></p>}
+        </>}
+        groups={recipients.map((group) => {
+          const { subject, text } = readingEmailMessage(group.draft ?? defaultReadingEmailDraft(group.name), round, group.url, group.id);
+          const mail = `mailto:${encodeURIComponent(group.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+          const currentRecipient = validReadingRecipient(group.email, group.current_email);
+          const emailStatus = group.state && {
+            queued: "E-Mail wartet auf Versand",
+            sending: group.stalled ? "Versandstatus unklar – vor erneutem Versand prüfen" : "E-Mail wird versandt",
+            sent: "E-Mail vom Mailserver angenommen",
+            failed: "Versand fehlgeschlagen – erneuter Versuch möglich",
+            uncertain: "Versandstatus unklar – vor erneutem Versand prüfen",
+          }[group.state];
+          return {
+            id: group.id, name: group.name, email: group.email, token: group.token, numbers: group.assigned.map((row) => row.number),
+            status: emailStatus ?? (group.published ? "Link freigegeben" : "Entwurf"),
+            canSend: group.canSend, editable: group.open > 0 && (!group.state || group.state === "failed"),
+            draft: group.draft, draftRevision: group.draft_revision ?? "", previewQr: group.qr ?? sampleQr, sampleQr: !group.qr,
+            sharingControls: <details id={`ableseliste-${group.id}`} className="email-sharing" open={shared === String(group.id) || undefined}>
+              <summary>Ableselink und QR-Code · Liste {group.id}</summary>
+              {group.published ? <>
+                <label>Ableselink<input readOnly value={group.url} /></label>
+                <p><a href={group.url}>Ableseliste ansehen</a>{currentRecipient && group.qr && !local && <> · <a href={mail}>Im E-Mail-Programm öffnen</a></>}</p>
+              </> : group.open > 0 && <form action="/api/delivery-share" method="post">
+                <input type="hidden" name="round" value={id} />
+                <input type="hidden" name="id" value={group.id} />
+                <input type="hidden" name="revision" value={revision} />
+                <p className="meta">Nach der Freigabe bleibt die Zählerauswahl dieser Liste fest.</p>
+                <button className="secondary">Link und QR-Code freigeben</button>
+              </form>}
+              {group.open > 0 && !currentRecipient && <p className="meta">Die E-Mail-Adresse fehlt oder wurde geändert.</p>}
+              {group.qr ? <div>
+                <Image src={group.qr} alt={`QR-Code zur Ableseliste für ${group.name}`} width={160} height={160} unoptimized />
+                <p><a href={group.qr} download={`PIMO-Ableseliste-${id}-${group.id}.png`}>QR-Code herunterladen</a></p>
+              </div> : !expired && group.open === 0 && <p className="meta">Für diese Ableseliste sind keine Zählerstände offen.</p>}
+              {canManage && <form className="account-operation" action="/api/delivery-revoke" method="post">
+                <input type="hidden" name="id" value={group.id} /><input type="hidden" name="round" value={id} />
+                <label><span><input name="confirm" type="checkbox" required /> Listenlink und bisherige QR-Links dieser Liste sperren</span></label>
+                <button className="secondary">Ableseliste sperren</button>
+              </form>}
+            </details>,
+          };
+        })}
+      /> : <section className="panel" id="emailversand">
         <h2>Ableselisten und E-Mail-Versand</h2>
-        {smtpReady && sendable > 0 && <form action="/api/delivery-send" method="post">
-          <input type="hidden" name="round" value={id} />
-          <input type="hidden" name="revision" value={revision} />
-          <button>{sendable} {sendable === 1 ? "Einladung senden" : "Einladungen senden"}</button>
-        </form>}
-      </div>
-      {queue && <p className="notice" role="status">Versand gestartet. <Link href={`/rounds/${id}/delivery#emailversand`}>Versandstatus aktualisieren</Link></p>}
-      {!smtpReady && groups.length > 0 && <p className="meta">Direktversand benötigt SMTP und eine öffentliche HTTPS-Leseadresse.</p>}
-      {!groups.length && <p className="meta">Noch keine Ableselisten erstellt.</p>}
-      {recipients.map((group) => {
-        const { subject, text } = readingEmailMessage(group.name, round, group.url, group.id);
-        const mail = `mailto:${encodeURIComponent(group.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
-        const currentRecipient = validReadingRecipient(group.email, group.current_email);
-        const emailStatus = group.state && {
-          queued: "E-Mail wartet auf Versand",
-          sending: group.stalled ? "Versandstatus unklar – vor erneutem Versand prüfen" : "E-Mail wird versandt",
-          sent: "E-Mail vom Mailserver angenommen",
-          failed: "Versand fehlgeschlagen – erneuter Versuch möglich",
-          uncertain: "Versandstatus unklar – vor erneutem Versand prüfen",
-        }[group.state];
-        return <details key={group.id} id={`ableseliste-${group.id}`}
-          open={shared === String(group.id) || (saved === "1" && !group.published && !group.state) || undefined}>
-          <summary><strong>Liste {group.id} · {group.name}</strong> · {group.open} von {group.assigned.length} offen {group.email && `· ${group.email}`} · {emailStatus ?? (group.published ? "Link freigegeben" : "Entwurf")}</summary>
-          <p className="meta">Zähler in dieser Liste: {group.assigned.map((row) => row.number).join(", ")}</p>
-          {smtpReady && group.canSend && <form action="/api/delivery-send" method="post">
-            <input type="hidden" name="round" value={id} />
-            <input type="hidden" name="id" value={group.id} />
-            <input type="hidden" name="list" value={group.token} />
-            <input type="hidden" name="revision" value={revision} />
-            <button type="submit">Liste {group.id} per E-Mail senden</button>
-          </form>}
-          {group.published ? <>
-            <label>Ableselink<input readOnly value={group.url} /></label>
-            <p><a href={group.url}>Ableseliste ansehen</a>{currentRecipient && group.qr && !local && <> · <a href={mail}>E-Mail-Entwurf öffnen</a></>}</p>
-          </> : group.open > 0 && <form action="/api/delivery-share" method="post">
-            <input type="hidden" name="round" value={id} />
-            <input type="hidden" name="id" value={group.id} />
-            <input type="hidden" name="revision" value={revision} />
-            <p className="meta">Nach der Freigabe bleibt die Zählerauswahl dieser Liste fest.</p>
-            <button className="secondary">Link und QR-Code freigeben</button>
-          </form>}
-          {group.open > 0 && !currentRecipient && <p className="meta">Die E-Mail-Adresse fehlt oder wurde geändert.</p>}
-          {group.qr ? <div>
-            <Image src={group.qr} alt={`QR-Code zur Ableseliste für ${group.name}`} width={160} height={160} unoptimized />
-            <p><a href={group.qr} download={`PIMO-Ableseliste-${id}-${group.id}.png`}>QR-Code herunterladen</a></p>
-          </div> : !expired && group.open === 0 && <p className="meta">Für diese Ableseliste sind keine Zählerstände offen.</p>}
-          {canManage && <form className="account-operation" action="/api/delivery-revoke" method="post">
-            <input type="hidden" name="id" value={group.id} /><input type="hidden" name="round" value={id} />
-            <label><span><input name="confirm" type="checkbox" required /> Listenlink und bisherige QR-Links dieser Liste sperren</span></label>
-            <button className="secondary">Ableseliste sperren</button>
-          </form>}
-        </details>;
-      })}
-    </section>
+        <p className="meta">Noch keine Ableselisten erstellt.</p>
+      </section>}
     </ShipmentSelection>
   </main>;
 }

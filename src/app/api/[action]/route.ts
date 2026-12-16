@@ -10,7 +10,7 @@ import {
 } from "@/lib/auth";
 import { editMeter } from "@/lib/meter-details";
 import { assignReader, importReaders, prepareLists, revokeList, saveReader, shareReadingList } from "@/lib/readers";
-import { queueReadingEmails, sendReadingEmails } from "@/lib/reading-email";
+import { queueReadingEmails, saveReadingEmailDraft, sendReadingEmails } from "@/lib/reading-email";
 import { createMeter } from "@/lib/meter-create";
 import { dateIso, decimal, importMeters } from "@/lib/meter-import";
 import { activeRound, readingProblemLabel, readingProblemMaxLength, requests, setRoundRemoved, status, today, tokenPattern } from "@/lib/rounds";
@@ -156,6 +156,7 @@ export async function POST(request: Request, { params }: Context) {
       case "reader-assign":
       case "delivery-prepare":
       case "delivery-send":
+      case "delivery-email-draft":
       case "delivery-share":
       case "delivery-revoke": {
         if (!staff) return denied();
@@ -173,11 +174,16 @@ export async function POST(request: Request, { params }: Context) {
             revokeList(round, id, staff.id);
           }
           else if (action === "delivery-send") {
-            const queued = queueReadingEmails(round, field("revision"), form.has("id") ? { id, token: field("list") } : undefined);
+            const queued = queueReadingEmails(round, field("revision"), form.has("id") ? {
+              id, token: field("list"), draftRevision: field("draftRevision"),
+            } : undefined);
             if (!queued) throw new Error("Keine offenen Ableselisten für den E-Mail-Versand.");
             const actor = staff.id;
             after(() => sendReadingEmails(round, actor));
-            return redirect(target + "?queue=1#emailversand");
+            return redirect(target + (form.has("id") ? `?queue=1&emailList=${id}#emailversand` : "?queue=1#emailversand"));
+          } else if (action === "delivery-email-draft") {
+            saveReadingEmailDraft(round, { id, token: field("list"), draftRevision: field("draftRevision") }, form, staff.id);
+            return redirect(target + `?emailList=${id}&draftSaved=1#emailversand`);
           } else if (action === "delivery-share") {
             shareReadingList(round, id, staff.id, field("revision"));
             return redirect(target + `?shared=${id}#ableseliste-${id}`);
@@ -187,7 +193,12 @@ export async function POST(request: Request, { params }: Context) {
           return redirect(target + "?saved=1");
         } catch (error) {
           const message = error instanceof Error && !("code" in error) ? error.message : "Vorgang fehlgeschlagen.";
-          return redirect(target + "?" + new URLSearchParams({ error: message }));
+          const query = new URLSearchParams({ error: message });
+          if (action === "delivery-email-draft" || (action === "delivery-send" && form.has("id"))) {
+            query.set("emailList", String(id));
+            return redirect(target + "?" + query + "#emailversand");
+          }
+          return redirect(target + "?" + query);
         }
       }
       case "import": {

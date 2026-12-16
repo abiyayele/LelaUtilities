@@ -167,6 +167,12 @@ export function db() {
   }
   if (hasOneListPerReader(database)) migrateReadingLists(database);
   database.exec("CREATE INDEX IF NOT EXISTS reading_lists_round_reader ON reading_lists(round_id,reader_id)");
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS reading_list_email_drafts (
+      list_id INTEGER PRIMARY KEY REFERENCES reading_lists(id) ON DELETE CASCADE,
+      content TEXT NOT NULL, revision TEXT NOT NULL
+    )
+  `);
   database.exec("BEGIN IMMEDIATE");
   try {
     if (!database.prepare("SELECT 1 FROM pragma_table_info('requests') WHERE name='reading_date'").get()) {
