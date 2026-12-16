@@ -24,7 +24,7 @@ function lines(value: string) {
 }
 
 export function readingEmailMessage(
-  draft: ReadingEmailDraft, round: EmailRound, url: string, listId: number,
+  draft: ReadingEmailDraft, round: EmailRound, url: string, _listId: number,
   images?: { logo: string; qr: string },
 ) {
   const deadline = round.due.split("-").reverse().join(".");
@@ -38,7 +38,7 @@ export function readingEmailMessage(
   const signature = resolve(draft.signature);
   const link = escapeHtml(url);
   return {
-    subject: `${subject} · Liste ${listId}`,
+    subject,
     text: [`Zählerablesung\n${property}\nAblesefrist ${deadline}`, greeting, message, note,
       `Ableseliste öffnen: ${url}`, signature].filter(Boolean).join("\n\n"),
     html: `<!doctype html>
