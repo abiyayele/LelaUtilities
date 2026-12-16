@@ -68,7 +68,7 @@ To rehearse recovery, start a separate local process with `DATABASE_PATH` pointi
 
 ## Reader assignments and delivery
 
-As an administrator, open **Ablesekontakte** to create contacts and assign a default contact to a property. Open an individual meter from **Zählerbestand** to override its assignment. In a reading round, **Versand vorbereiten** shows assigned and unassigned requests. Generate the lists, review the recipients, then select **Einladungen senden** to send one email with the deadline, list link, and QR attachment to each eligible contact. The page shows which messages the mail server accepted. An email draft is also available.
+As an administrator, open **Ablesekontakte** to create contacts and assign a default contact to a property. Open an individual meter from **Zählerbestand** to override its assignment. In a reading round, **Versand vorbereiten** shows assigned and unassigned requests. Generate the lists, review the recipients, then select **Einladungen senden** to send one email with the deadline, list link, and a QR code embedded in the message body to each eligible contact. The page shows which messages the mail server accepted. An email draft is also available.
 
 For direct delivery, set `UTILITY_SMTP_USER` to the sender's full mailbox address and `UTILITY_SMTP_PASSWORD` to its password in the private NAS `.env`. The app uses SMTP on port 587 with required STARTTLS. `UTILITY_SMTP_HOST` defaults to Hetzner's `mail.your-server.de`. Recreate the app container after changing the settings. Test with an internal contact and test round before sending a live round.
 

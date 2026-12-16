@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import nodemailer from "nodemailer";
 import QRCode from "qrcode";
 import { audit, readingOrigin } from "./auth";
@@ -46,45 +49,48 @@ function escapeHtml(value: string) {
 }
 
 export function readingEmailMessage(
-  name: string, round: { title: string; due: string; property_name: string }, url: string, includesQr = false,
+  name: string, round: { title: string; due: string; property_name: string }, url: string,
+  images?: { logo: string; qr: string },
 ) {
   const deadline = round.due.split("-").reverse().join(".");
   const property = round.property_name || round.title;
-  const instructions = "Bitte melden Sie die noch offenen Zählerstände. Ihre Ableseliste öffnet sich ohne Anmeldung.";
-  const attachmentText = "Der QR-Code zur Ableseliste ist als PNG beigefügt.";
-  const propertyLabel = escapeHtml(property);
+  const instructions = "bitte melden Sie die offenen Zählerstände über Ihre Ableseliste. Eine Anmeldung ist nicht erforderlich.";
+  const greeting = `Guten Tag ${name},`;
   const link = escapeHtml(url);
   return {
     subject: `Zählerablesung für ${property.replace(/\s+/g, " ").trim()} bis ${deadline}`,
-    text: `Guten Tag ${name},\n\nObjekt: ${property}\nAbleserunde: ${round.title}\nAblesefrist: ${deadline}\n\n${instructions}\n\nAbleseliste öffnen: ${url}\n\n${includesQr ? attachmentText + "\n\n" : ""}Vielen Dank\nPetersen Immobilien Management`,
+    text: `Zählerablesung\n${property}\nAblesefrist ${deadline}\n\n${greeting}\n\n${instructions}\n\nAbleseliste öffnen: ${url}\n\nVielen Dank\nPetersen Immobilien Management`,
     html: `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="margin:0;background:#f6f5f2;color:#232323;font:16px/1.5 Arial,sans-serif">
+<body style="margin:0;background:#f6f5f2;color:#232323">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f6f5f2">
   <tr><td align="center" style="padding:24px 12px">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#fff;border:1px solid #e4e1da">
-      <tr><td style="padding:16px 24px;background:#232323;color:#fff;font-size:14px;font-weight:bold">Petersen Immobilien Management</td></tr>
-      <tr><td style="padding:24px">
-        <h1 style="margin:0 0 8px;font-size:26px;line-height:1.2">Zählerablesung</h1>
-        <p style="margin:0 0 4px;font-size:18px"><strong>${propertyLabel}</strong></p>
-        <p style="margin:0 0 18px;color:#595752">${escapeHtml(round.title)} · <strong>Ablesefrist ${escapeHtml(deadline)}</strong></p>
-        <p style="margin:0 0 8px">Guten Tag ${escapeHtml(name)},</p>
-        <p style="margin:0 0 18px">${instructions}</p>
-        <p style="margin:0 0 12px"><a href="${link}" style="display:inline-block;padding:10px 18px;background:#644d83;color:#fff;text-decoration:none;font-weight:bold;border-radius:6px">Ableseliste öffnen</a></p>
-        ${includesQr ? `<p style="margin:0 0 18px;font-size:14px;color:#595752">${attachmentText}</p>` : ""}
-        <p style="margin:0">Vielen Dank<br>Petersen Immobilien Management</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background:#fff;border:1px solid #e6e0e9;border-radius:15px;font-family:Arial,sans-serif">
+      <tr><td style="padding:20px 30px 18px;border-bottom:1px solid #ebe6ee">
+        ${images ? `<img src="cid:${images.logo}" width="178" alt="Petersen Immobilien Management" style="display:block;max-width:100%;height:auto;border:0">` : "<strong>Petersen Immobilien Management</strong>"}
+      </td></tr>
+      <tr><td style="padding:23px 30px 25px;color:#232323;font-size:15px;line-height:1.5">
+        <h1 style="margin:0 0 4px;font-size:34px;line-height:1.16;letter-spacing:-.7px">Zählerablesung</h1>
+        <p style="margin:0 0 14px;color:#535057;font-size:18px">${escapeHtml(property)}</p>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2edf7;border:1px solid #e9e0f0;border-radius:8px;color:#513969;font-size:14px;font-weight:bold">
+          <tr><td style="padding:9px 13px">Ablesefrist</td><td align="right" style="padding:9px 13px;font-size:16px;white-space:nowrap">${escapeHtml(deadline)}</td></tr>
+        </table>
+        <p style="margin:16px 0 4px">${escapeHtml(greeting)}</p>
+        <p style="margin:0 0 13px;color:#413c46">${instructions}</p>
+        <p style="margin:0 0 16px"><a href="${link}" style="display:inline-block;padding:9px 19px;background:#5b4574;color:#fff;text-decoration:none;font-weight:bold;border-radius:7px">Ableseliste öffnen</a></p>
+        ${images ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#faf9fb;border:1px solid #ebe5ef;border-radius:9px">
+          <tr>
+            <td width="100" style="padding:8px"><img src="cid:${images.qr}" width="100" height="100" alt="QR-Code zur Ableseliste" style="display:block;border:0"></td>
+            <td style="padding:8px 12px 8px 6px"><p style="margin:0 0 4px;font-size:15px"><strong>Mit einem anderen Gerät öffnen</strong></p><p style="margin:0;font-size:13px;color:#57515e">Scannen Sie den QR-Code mit Ihrer Kamera, um dieselbe Ableseliste zu öffnen.</p></td>
+          </tr>
+        </table>` : ""}
+        <p style="margin:16px 0 0;font-size:14px;color:#413c46">Vielen Dank<br><strong>Petersen Immobilien Management</strong></p>
       </td></tr>
     </table>
   </td></tr>
 </table>
 </body></html>`,
   };
-}
-
-function qrFilename(property: string) {
-  const slug = property.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/gi, "-")
-    .slice(0, 60).replace(/^-|-$/g, "");
-  return `PIMO-Ablesung${slug ? `-${slug}` : ""}-QR.png`;
 }
 
 function openTokens(round: number) {
@@ -139,19 +145,24 @@ export async function sendReadingEmails(round: number, actor: number) {
         let transmissionStarted = false;
         try {
           const url = new URL(`/reading-list/${list.token}`, readingOrigin()).href;
-          const qr = await QRCode.toBuffer(url, { width: 360, margin: 4, errorCorrectionLevel: "M" });
+          const [logo, qr] = await Promise.all([
+            readFile(join(process.cwd(), "public", "petersen-logo.png")),
+            QRCode.toBuffer(url, { width: 360, margin: 4, errorCorrectionLevel: "M" }),
+          ]);
           const current = readingEmailLists(round).find((entry) => entry.id === list.id && entry.token === list.token);
           if (current && activeRound(round) && openTokens(round).has(list.token) &&
               validReadingRecipient(current.email, current.current_email)) {
+            const imageId = randomUUID();
+            const images = { logo: `logo.${imageId}@pimo-gmbh.io`, qr: `qr.${imageId}@pimo-gmbh.io` };
             transmissionStarted = true;
             const result = await transport.sendMail({
               from: { name: "PIMO Zählerablesung", address: smtp.user },
               to: { name: list.name, address: list.email },
-              ...readingEmailMessage(list.name, currentRound, url, true),
-              attachments: [{
-                filename: qrFilename(currentRound.property_name), content: qr,
-                contentType: "image/png", contentDisposition: "attachment",
-              }],
+              ...readingEmailMessage(list.name, currentRound, url, images),
+              attachments: [
+                { filename: false, cid: images.logo, content: logo, contentType: "image/png", contentDisposition: "inline" },
+                { filename: false, cid: images.qr, content: qr, contentType: "image/png", contentDisposition: "inline" },
+              ],
             });
             finish(list.id, result.accepted.length ? "sent" : "failed", actor);
           } else {
