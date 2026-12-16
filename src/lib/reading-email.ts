@@ -28,7 +28,7 @@ export function readingEmailAvailable() {
 
 export function readingEmailLists(round: number) {
   return db().prepare(`
-    SELECT l.id,l.name,l.email,l.token,l.shared_at,r.email AS current_email,e.state,
+    SELECT l.id,l.reader_id,l.name,l.email,l.token,l.shared_at,r.email AS current_email,e.state,
       d.content AS draft_json,d.revision AS draft_revision,
       (e.updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 minutes')) AS stalled
     FROM reading_lists l
@@ -39,7 +39,7 @@ export function readingEmailLists(round: number) {
   `).all(round).map(({ draft_json, ...list }) => ({
     ...list, draft: draft_json ? JSON.parse(String(draft_json)) as ReadingEmailDraft : null,
   })) as {
-    id: number; name: string; email: string; token: string; current_email: string; shared_at: string | null;
+    id: number; reader_id: number; name: string; email: string; token: string; current_email: string; shared_at: string | null;
     state: EmailState | null; stalled: number | null;
     draft: ReadingEmailDraft | null; draft_revision: string | null;
   }[];
@@ -73,6 +73,19 @@ export function saveReadingEmailDraft(round: number, target: DraftTarget, form: 
     }
     if ((list.draft_revision ?? "") !== target.draftRevision) {
       throw new Error("Der E-Mail-Entwurf wurde geändert. Bitte laden Sie die Seite neu.");
+    }
+    const requested = form.get("recipient");
+    if (requested !== null) {
+      const readerId = Number(requested);
+      if (!Number.isSafeInteger(readerId) || readerId < 1) throw new Error("Ungültiger Empfänger.");
+      const contact = database.prepare("SELECT id,name,email FROM readers WHERE id=?").get(readerId) as { id: number; name: string; email: string } | undefined;
+      if (!contact) throw new Error("Ablesekontakt nicht gefunden.");
+      if (readerId !== list.reader_id || contact.name !== list.name || contact.email !== list.email) {
+        if (list.shared_at || list.state) throw new Error("Der Empfänger kann nach Freigabe oder Versand nicht geändert werden.");
+        if (!validReadingRecipient(contact.email, contact.email)) throw new Error("Der Kontakt benötigt eine gültige E-Mail-Adresse.");
+        database.prepare("UPDATE reading_lists SET reader_id=?,name=?,email=? WHERE id=?").run(contact.id, contact.name, contact.email, list.id);
+        audit(database, actor, "Empfänger der Ableseliste geändert", String(list.id));
+      }
     }
     database.prepare(`
       INSERT INTO reading_list_email_drafts(list_id,content,revision) VALUES (?,?,?)

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import QRCode from "qrcode";
 import { canManageStaff, readingOrigin, staffSession } from "@/lib/auth";
-import { deliveryRows, editableShipmentRow, shipmentRevision } from "@/lib/readers";
+import { deliveryRows, editableShipmentRow, shipmentRevision, readers } from "@/lib/readers";
 import {
   readingEmailAvailable, readingEmailLists, validReadingRecipient,
 } from "@/lib/reading-email";
@@ -69,6 +69,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
       {recipients.length > 0 ? <EmailWorkspace
         round={{ ...round }} revision={revision} initialList={Number(emailList ?? shared)}
         smtpReady={smtpReady} sendable={sendable}
+        contacts={readers().filter((contact) => validReadingRecipient(contact.email, contact.email))}
         notice={<>
           {draftSaved && <p className="notice" role="status">E-Mail-Entwurf gespeichert.</p>}
         </>}
@@ -84,7 +85,7 @@ export default async function DeliveryPage({ params, searchParams }: Props) {
             uncertain: "Versandstatus unklar – vor erneutem Versand prüfen",
           }[group.state];
           return {
-            id: group.id, name: group.name, email: group.email, token: group.token, numbers: group.assigned.map((row) => row.number),
+            id: group.id, readerId: group.reader_id, recipientEditable: group.open > 0 && !group.shared_at && !group.state, name: group.name, email: group.email, token: group.token, numbers: group.assigned.map((row) => row.number),
             pending: group.state === "queued" || (group.state === "sending" && !group.stalled),
             sent: group.state === "sent",
             status: emailStatus ?? (group.published ? "Link freigegeben" : "Entwurf"),
