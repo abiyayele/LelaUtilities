@@ -9,6 +9,7 @@ import { db } from "@/lib/database";
 import { deliveryRows, readers } from "@/lib/readers";
 import { requests, status, today } from "@/lib/rounds";
 import RoundForm from "./round-form";
+import RemovedRounds from "./removed-rounds";
 import Sidebar from "./sidebar";
 
 type Round = { id: number; title: string; due: string; property_number: string };
@@ -25,7 +26,7 @@ type Meter = {
 };
 
 export default async function Dashboard({ searchParams }: {
-  searchParams: Promise<{ round?: string; qr?: string; imported?: string; history?: string; property?: string; search?: string; state?: string; page?: string; pageSize?: string; meterAdded?: string; roundChange?: string }>;
+  searchParams: Promise<{ round?: string; qr?: string; imported?: string; history?: string; property?: string; search?: string; state?: string; page?: string; pageSize?: string; meterAdded?: string; roundChange?: string; roundDeleteError?: string }>;
 }) {
   const staff = await staffSession();
   if (!staff) redirect("/login");
@@ -221,6 +222,14 @@ export default async function Dashboard({ searchParams }: {
         {(query.roundChange === "removed" || query.roundChange === "restored") && <p className="notice" role="status">
           {query.roundChange === "removed" ? t("Ableserunde entfernt.", "Reading round removed.") : t("Ableserunde wiederhergestellt.", "Reading round restored.")}
         </p>}
+        {isAdmin && query.roundChange === "deleted" && <p className="notice" role="status">
+          {t("Ausgewählte Ableserunden endgültig gelöscht.", "Selected reading rounds permanently deleted.")}
+        </p>}
+        {isAdmin && query.roundDeleteError && <p className="notice" role="alert">
+          {query.roundDeleteError === "confirmation" ? t("Bitte geben Sie LÖSCHEN zur Bestätigung ein.", "Type DELETE to confirm.") :
+            query.roundDeleteError === "selection" ? t("Die Auswahl ist leer oder hat sich geändert. Bitte wählen Sie die Runden erneut aus.", "The selection is empty or has changed. Select the rounds again.") :
+              t("Löschen oder Sicherung fehlgeschlagen.", "Deletion or backup failed.")}
+        </p>}
         {rounds.length ? <div className="table"><table>
           <thead><tr><th>{t("Runde / Objekt", "Round / Property")}</th><th>{t("Frist", "Deadline")}</th><th>{t("Fortschritt", "Progress")}</th><th>{t("Offen", "Open")}</th><th>{t("Überfällig", "Overdue")}</th>{isAdmin && <th>{t("Aktionen", "Actions")}</th>}</tr></thead>
           <tbody>{rounds.map((entry) => <tr key={entry.id}>
@@ -242,14 +251,12 @@ export default async function Dashboard({ searchParams }: {
             </details></td>}
           </tr>)}</tbody>
         </table></div> : <p className="meta">{t("Noch keine Ableserunden.", "No reading rounds yet.")}</p>}
-        {isAdmin && removedRounds.length > 0 && <details>
+        {isAdmin && removedRounds.length > 0 && <details open={query.roundChange === "deleted" || Boolean(query.roundDeleteError) || undefined}>
           <summary>{t("Entfernte Runden", "Removed rounds")} ({removedRounds.length})</summary>
-          {removedRounds.map((entry) => <form key={entry.id} className="bar account-operation" action="/api/round-restore" method="post">
-            <input type="hidden" name="round" value={entry.id} />
-            <span>{entry.title} · {entry.property_number} · {t("entfernt am", "removed on")} {formatTime.format(new Date(entry.removed_at))}</span>
-            <button className="secondary">{t("Wiederherstellen", "Restore")}</button>
-            <Link href={`/data?scope=round&key=${entry.id}`}>{t("Endgültig löschen", "Delete permanently")}</Link>
-          </form>)}
+          <RemovedRounds language={language} rounds={removedRounds.map((entry) => ({
+            id: entry.id, title: entry.title, property: entry.property_number,
+            removedAt: formatTime.format(new Date(entry.removed_at)), selection: `${entry.id}:${entry.removed_at}`,
+          }))} />
           <p className="meta">{t("Beim Wiederherstellen gelten die ursprünglichen Ablesefristen und Links.", "Restored rounds use their original deadlines and links.")}</p>
         </details>}
       </section>

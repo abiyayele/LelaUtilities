@@ -101,6 +101,27 @@ function deleteRequests(database: DatabaseSync, scope: Scope, key: string) {
   database.prepare(`DELETE FROM requests WHERE id IN (${requests.sql})`).run(...requests.args);
 }
 
+function deleteRound(database: DatabaseSync, key: string) {
+  deleteRequests(database, "round", key);
+  database.prepare("DELETE FROM rounds WHERE id=?").run(key);
+}
+
+export function deleteRemovedRounds(selection: FormDataEntryValue[], actor: number) {
+  return transaction((database) => {
+    const archived = new Map(database.prepare("SELECT round_id,removed_at FROM removed_rounds").all()
+      .map(({ round_id, removed_at }) => [`${round_id}:${removed_at}`, String(round_id)]));
+    const ids = [...new Set(selection)].map((key) => typeof key === "string" ? archived.get(key) ?? "" : "");
+    if (!ids.length || ids.includes("")) return false;
+
+    const backup = snapshot();
+    for (const id of ids) {
+      deleteRound(database, id);
+      audit(database, actor, "Daten gelöscht", `round ${id} · ${backup}`);
+    }
+    return true;
+  });
+}
+
 export function removeData(scope: Scope, key: string, expected: string, actor: number) {
   return transaction((database) => {
     const current = previewRemoval(scope, key, database);
@@ -122,8 +143,7 @@ export function removeData(scope: Scope, key: string, expected: string, actor: n
       database.prepare(`DELETE FROM meter_readers WHERE reader_id IN (${readers})`).run(...args);
       database.prepare(`DELETE FROM readers ${where}`).run(...args);
     } else if (scope === "round") {
-      deleteRequests(database, scope, key);
-      database.prepare("DELETE FROM rounds WHERE id=?").run(key);
+      deleteRound(database, key);
     } else {
       const meters = selectedMeters(scope, key);
       database.prepare(`DELETE FROM history WHERE meter_id IN (${meters.sql})`).run(...meters.args);

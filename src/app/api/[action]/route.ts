@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { after } from "next/server";
 import { uiLanguage, uiLanguageCookie } from "@/lib/ui-language";
 import { randomBytes } from "node:crypto";
-import { removalScope, removeData } from "@/lib/data-removal";
+import { deleteRemovedRounds, removalScope, removeData } from "@/lib/data-removal";
 import { db, transaction } from "@/lib/database";
 import {
   audit, authenticate, bootstrapAllowed, canManageStaff, changeOwnPassword, createStaff,
@@ -21,7 +21,7 @@ const roundUrl = (round: number) => `/dashboard?round=${round}`;
 const maxRequestBytes = 12 * 1024 * 1024;
 const invalid = (message: string) => new Response(message, { status: 400 });
 const anonymousActions = new Set(["login", "setup", "submit"]);
-const adminActions = new Set(["import", "meter-create", "meter-edit", "reader-import", "reader-save", "reader-assign", "delivery-revoke", "round-remove", "round-restore", "data-remove", "reopen", "correct", "staff-create", "staff-manage"]);
+const adminActions = new Set(["import", "meter-create", "meter-edit", "reader-import", "reader-save", "reader-assign", "delivery-revoke", "round-remove", "round-restore", "round-delete", "data-remove", "reopen", "correct", "staff-create", "staff-manage"]);
 const denied = () => new Response("Keine Berechtigung", { status: 403 });
 const attempts = new Map<string, { count: number; until: number }>();
 
@@ -207,6 +207,18 @@ export async function POST(request: Request, { params }: Context) {
         } catch (error) {
           retry.set("error", error instanceof Error && !("code" in error) ? error.message : "Löschen oder Sicherung fehlgeschlagen.");
           return redirect("/data?" + retry);
+        }
+      }
+      case "round-delete": {
+        if (!staff) return denied();
+        if (!["LÖSCHEN", "DELETE"].includes(field("confirmation"))) {
+          return redirect("/dashboard?roundDeleteError=confirmation#ableserunden");
+        }
+        try {
+          const deleted = deleteRemovedRounds(form.getAll("removedRound"), staff.id);
+          return redirect(deleted ? "/dashboard?roundChange=deleted#ableserunden" : "/dashboard?roundDeleteError=selection#ableserunden");
+        } catch {
+          return redirect("/dashboard?roundDeleteError=failed#ableserunden");
         }
       }
       case "round-remove":
