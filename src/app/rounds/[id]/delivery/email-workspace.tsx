@@ -103,7 +103,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
   async function changeRecipient(id: number) {
     const next = contacts.find((contact) => contact.id === id);
     if (!next || busy || recipientLock.current || !group.recipientEditable) return;
-    if (next.id === recipient.id && next.name === recipient.name && next.email === recipient.email) return;
+    if (next.id === recipient.id && next.name === recipient.name && next.email === recipient.email && draft.greeting === defaultReadingEmailDraft(next.name).greeting && baseline.greeting === draft.greeting) return;
     recipientLock.current = true;
     setSavingRecipient(true);
     setRecipientError("");
@@ -111,11 +111,10 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
       const body = new URLSearchParams({ round: String(round.id), id: String(group.id), list: group.token, draftRevision: group.draftRevision, recipient: String(id) });
       const response = await fetch("/api/delivery-recipient", { method: "POST", body, credentials: "same-origin", redirect: "error" });
       const result = await response.json();
-      if (!response.ok || typeof result.draftRevision !== "string" || typeof result.name !== "string") {
+      if (!response.ok || typeof result.draftRevision !== "string" || typeof result.name !== "string" || typeof result.greeting !== "string") {
         throw new Error(result.error || "Empfänger konnte nicht gespeichert werden.");
       }
-      setDraft((current) => current.greeting === defaultReadingEmailDraft(recipient.name).greeting
-        ? { ...current, greeting: defaultReadingEmailDraft(result.name).greeting } : current);
+      setDraft((current) => ({ ...current, greeting: result.greeting }));
       setExpectedRecipientRevision(result.draftRevision);
       startRecipientRefresh(() => router.refresh());
     } catch (error) {
@@ -177,7 +176,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
                 title={recipient.name + " · " + recipient.email} aria-expanded={contactOpen}
                 aria-controls={contactOpen ? contactFieldId + "-choices" : undefined}
                 onClick={() => contactOpen ? closeContacts() : setContactOpen(true)}>
-                <span>{recipient.name} · {recipient.email || "E-Mail fehlt"}</span><span aria-hidden="true">▾</span>
+                <span key={JSON.stringify([recipient.id, recipient.name, recipient.email])} translate="no">{recipient.name} · {recipient.email || "E-Mail fehlt"}</span><span aria-hidden="true">▾</span>
               </button>
               {contactOpen && <div id={contactFieldId + "-choices"} className="searchable-menu">
                 <input ref={contactInput} type="search" aria-label="Kontakt suchen" placeholder="Name oder E-Mail suchen"
@@ -235,7 +234,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
       </section>
       <section className="email-workspace-card email-preview" aria-labelledby="email-preview-title">
         <h3 id="email-preview-title">Live-Vorschau</h3>
-        <p className="meta">An: {group.recipientEditable ? recipient.email : group.email}</p>
+        <p className="meta">An: <span key={JSON.stringify([group.readerId, group.name, group.email])} translate="no">{group.name} · {group.email}</span></p>
         <p className="email-preview-subject">{preview.subject}</p>
         <iframe title="E-Mail-Vorschau" sandbox="" srcDoc={preview.html} />
         {group.sampleQr && <p className="meta">Beispiel-QR. Beim Versand wird der QR-Code für diese Ableseliste eingesetzt.</p>}
@@ -255,7 +254,7 @@ export default function EmailWorkspace({ groups, round, revision, initialList, s
         <thead><tr><th>Liste</th><th>Empfänger</th><th>Zähler</th><th>Status</th></tr></thead>
         <tbody>{groups.map((item) => <tr key={item.id}>
           <td><button type="button" className="secondary" aria-pressed={item.id === group.id} disabled={busy || (dirty && item.id !== group.id)} onClick={() => select(item)}>Liste {item.id}</button></td>
-          <td>{item.name}{item.email && <small className="muted-block">{item.email}</small>}</td>
+          <td><span key={JSON.stringify([item.readerId, item.name, item.email])} translate="no">{item.name}{item.email && <small className="muted-block">{item.email}</small>}</span></td>
           <td>{item.numbers.length}</td>
           <td aria-live={item.id === group.id ? "polite" : undefined}>{item.sent ? <span className="email-sent">✓ {item.status}</span> : item.status}</td>
         </tr>)}</tbody>

@@ -69,7 +69,7 @@ export default function ShipmentSelection({ round, rows, revision, initialFilter
                 checked={selected.has(row.id)} onChange={(event) => toggle(row.id, event.target.checked)} /> : row.prepared ? <span title="Versand bereits vorbereitet oder abgeschlossen">–</span> : "–"}</td>
               <td><Link href={`/meters/${row.meter}`}>{row.number}</Link> · {row.name}</td>
               <td>{row.location || "–"}</td>
-              <td>{row.reader ?? "Nicht zugewiesen"}{row.reader && <small className="muted-block">{row.email || "E-Mail fehlt"}</small>}</td>
+              <td><span key={JSON.stringify([row.reader, row.email])}>{row.reader ? <><span translate="no">{row.reader}</span><small className="muted-block"><span translate="no">{row.email}</span>{!row.email && "E-Mail fehlt"}</small></> : "Nicht zugewiesen"}</span></td>
               <td><span className="status-pill" data-state={row.state}>{row.state}</span></td>
             </tr>)}</tbody>
           </table></div>}

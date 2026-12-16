@@ -69,9 +69,7 @@ export function updateReadingRecipient(round: number, target: DraftTarget, reade
     const contact = database.prepare("SELECT id,name,email FROM readers WHERE id=?").get(readerId) as { id: number; name: string; email: string } | undefined;
     if (!contact || !validReadingRecipient(contact.email, contact.email)) throw new Error("Der Kontakt benötigt eine gültige E-Mail-Adresse.");
     const draft = list.draft ?? defaultReadingEmailDraft(list.name);
-    if (draft.greeting === defaultReadingEmailDraft(list.name).greeting) {
-      draft.greeting = defaultReadingEmailDraft(contact.name).greeting;
-    }
+    draft.greeting = defaultReadingEmailDraft(contact.name).greeting;
     const revision = randomUUID();
     database.prepare("UPDATE reading_lists SET reader_id=?,name=?,email=? WHERE id=?").run(contact.id, contact.name, contact.email, list.id);
     database.prepare(`
@@ -79,7 +77,7 @@ export function updateReadingRecipient(round: number, target: DraftTarget, reade
       ON CONFLICT(list_id) DO UPDATE SET content=excluded.content,revision=excluded.revision
     `).run(list.id, JSON.stringify(draft), revision);
     audit(database, actor, "Empfänger der Ableseliste geändert", String(list.id));
-    return { name: contact.name, email: contact.email, id: contact.id, draftRevision: revision };
+    return { name: contact.name, email: contact.email, id: contact.id, greeting: draft.greeting, draftRevision: revision };
   });
 }
 
