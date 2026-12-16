@@ -172,6 +172,16 @@ export function db() {
     if (!database.prepare("SELECT 1 FROM pragma_table_info('requests') WHERE name='reading_date'").get()) {
       database.exec("ALTER TABLE requests ADD COLUMN reading_date TEXT");
     }
+    if (!database.prepare("SELECT 1 FROM pragma_table_info('reading_lists') WHERE name='shared_at'").get()) {
+      database.exec(`
+        ALTER TABLE reading_lists ADD COLUMN shared_at TEXT;
+        UPDATE reading_lists SET shared_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE id IN (
+          SELECT j.list_id FROM reading_list_requests j JOIN requests q ON q.id=j.request_id
+          WHERE q.submitted_at IS NOT NULL OR EXISTS (SELECT 1 FROM submission_changes c WHERE c.request_id=q.id)
+        )
+      `);
+    }
     database.exec("COMMIT");
   } catch (error) {
     database.exec("ROLLBACK");

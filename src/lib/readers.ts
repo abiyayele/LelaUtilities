@@ -102,7 +102,7 @@ export function assignReader(property: string, meter: number, reader: number, ac
 export type DeliveryRow = {
   id: number; meter_id: number; number: string; name: string; location: string; unit_name: string; unit_number: string;
   reader_id: number | null; reader_name: string | null; reader_email: string | null; token: string | null;
-  list_id: number | null; email_state: string | null;
+  list_id: number | null; email_state: string | null; shared_at: string | null;
   due: string; problem: string | null; submitted_at: string | null; revoked: number;
 };
 
@@ -111,7 +111,7 @@ export function deliveryRows(round: number) {
     SELECT q.id,q.meter_id,q.problem,q.submitted_at,q.revoked,r.due,
            m.number,m.name,m.location,m.unit_name,m.unit_number,
            COALESCE(l.reader_id,d.id) AS reader_id, COALESCE(l.name,d.name) AS reader_name,
-           COALESCE(l.email,d.email) AS reader_email, l.token,l.id AS list_id,e.state AS email_state
+           COALESCE(l.email,d.email) AS reader_email, l.token,l.id AS list_id,e.state AS email_state,l.shared_at
     FROM requests q
     JOIN rounds r ON r.id=q.round_id
     JOIN meters m ON m.id=q.meter_id
@@ -127,7 +127,8 @@ export function deliveryRows(round: number) {
 }
 
 export function editableShipmentRow(row: DeliveryRow, day: string): row is DeliveryRow & { reader_id: number } {
-  return row.reader_id !== null && status(row, day) === "Offen" && (row.email_state === null || row.email_state === "failed");
+  return row.reader_id !== null && row.shared_at === null && status(row, day) === "Offen" &&
+    (row.email_state === null || row.email_state === "failed");
 }
 
 export function shipmentRevision(rows: DeliveryRow[]) {
@@ -151,7 +152,7 @@ export function prepareLists(round: number, actor: number, requestIds: number[],
     const findDraft = database.prepare(`
       SELECT l.id FROM reading_lists l JOIN readers r ON r.id=l.reader_id
       LEFT JOIN reading_list_email e ON e.list_id=l.id
-      WHERE l.round_id=? AND l.reader_id=? AND l.email=r.email
+      WHERE l.round_id=? AND l.reader_id=? AND l.email=r.email AND l.shared_at IS NULL
         AND (e.state IS NULL OR e.state='failed') ORDER BY l.id LIMIT 1
     `);
     const createDraft = database.prepare(`
@@ -175,12 +176,29 @@ export function prepareLists(round: number, actor: number, requestIds: number[],
     }
     if (changes) {
       database.prepare(`
-        DELETE FROM reading_lists WHERE round_id=?
+        DELETE FROM reading_lists WHERE round_id=? AND shared_at IS NULL
         AND id NOT IN (SELECT list_id FROM reading_list_requests)
         AND id NOT IN (SELECT list_id FROM reading_list_email WHERE state<>'failed')
       `).run(round);
       audit(database, actor, "Versandauswahl gespeichert", String(round));
     }
+  });
+}
+
+export function shareReadingList(round: number, list: number, actor: number, revision: string) {
+  transaction((database) => {
+    if (!activeRound(round)) throw new Error("Ableserunde nicht gefunden.");
+    const day = today();
+    const rows = deliveryRows(round);
+    if (revision !== shipmentRevision(rows.filter((row) => editableShipmentRow(row, day)))) {
+      throw new Error("Der Versand wurde zwischenzeitlich geändert. Bitte prüfen Sie die Auswahl erneut.");
+    }
+    if (!rows.some((row) => row.list_id === list && status(row, day) === "Offen")) {
+      throw new Error("Für diese Ableseliste sind keine Zählerstände offen.");
+    }
+    const changed = database.prepare("UPDATE reading_lists SET shared_at=? WHERE id=? AND round_id=? AND shared_at IS NULL")
+      .run(new Date().toISOString(), list, round);
+    if (changed.changes) audit(database, actor, "Ableselink zum Teilen freigegeben", String(list));
   });
 }
 

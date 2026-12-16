@@ -3,13 +3,13 @@ import { after } from "next/server";
 import { uiLanguage, uiLanguageCookie } from "@/lib/ui-language";
 import { randomBytes } from "node:crypto";
 import { deleteRemovedRounds, removalScope, removeData } from "@/lib/data-removal";
-import { db, transaction } from "@/lib/database";
+import { transaction } from "@/lib/database";
 import {
   audit, authenticate, bootstrapAllowed, canManageStaff, changeOwnPassword, createStaff,
   logIn, logOut, manageStaff, origin, readingOrigin, setupKeyMatches, staffSession,
 } from "@/lib/auth";
 import { editMeter } from "@/lib/meter-details";
-import { assignReader, importReaders, prepareLists, revokeList, saveReader } from "@/lib/readers";
+import { assignReader, importReaders, prepareLists, revokeList, saveReader, shareReadingList } from "@/lib/readers";
 import { queueReadingEmails, sendReadingEmails } from "@/lib/reading-email";
 import { createMeter } from "@/lib/meter-create";
 import { dateIso, decimal, importMeters } from "@/lib/meter-import";
@@ -156,6 +156,7 @@ export async function POST(request: Request, { params }: Context) {
       case "reader-assign":
       case "delivery-prepare":
       case "delivery-send":
+      case "delivery-share":
       case "delivery-revoke": {
         if (!staff) return denied();
         const target = action.startsWith("delivery-") ? `/rounds/${round}/delivery` :
@@ -172,11 +173,14 @@ export async function POST(request: Request, { params }: Context) {
             revokeList(round, id, staff.id);
           }
           else if (action === "delivery-send") {
-            const queued = queueReadingEmails(round);
+            const queued = queueReadingEmails(round, field("revision"), form.has("id") ? { id, token: field("list") } : undefined);
             if (!queued) throw new Error("Keine offenen Ableselisten für den E-Mail-Versand.");
             const actor = staff.id;
             after(() => sendReadingEmails(round, actor));
             return redirect(target + "?queue=1#emailversand");
+          } else if (action === "delivery-share") {
+            shareReadingList(round, id, staff.id, field("revision"));
+            return redirect(target + `?shared=${id}#ableseliste-${id}`);
           } else {
             prepareLists(round, staff.id, form.getAll("request").map(Number), field("revision"));
           }
@@ -274,11 +278,19 @@ export async function POST(request: Request, { params }: Context) {
             return response();
           }
         }
-        db().prepare(`
-          UPDATE requests SET value=?, problem=?, submitted_at=?, reading_date=?
-          WHERE token=? AND submitted_at IS NULL AND revoked=0
-            AND round_id IN (SELECT id FROM rounds WHERE due>=? AND id NOT IN (SELECT round_id FROM removed_rounds))
-        `).run(value, problem, new Date().toISOString(), readingDate, readingToken, day);
+        transaction((database) => {
+          const submittedAt = new Date().toISOString();
+          const updated = database.prepare(`
+            UPDATE requests SET value=?, problem=?, submitted_at=?, reading_date=?
+            WHERE token=? AND submitted_at IS NULL AND revoked=0
+              AND round_id IN (SELECT id FROM rounds WHERE due>=? AND id NOT IN (SELECT round_id FROM removed_rounds))
+            RETURNING id
+          `).get(value, problem, submittedAt, readingDate, readingToken, day);
+          if (updated) database.prepare(`
+            UPDATE reading_lists SET shared_at=? WHERE shared_at IS NULL
+            AND id=(SELECT list_id FROM reading_list_requests WHERE request_id=?)
+          `).run(submittedAt, updated.id);
+        });
         return response();
       }
       case "correct":

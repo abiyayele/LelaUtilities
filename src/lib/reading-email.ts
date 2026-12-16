@@ -5,7 +5,7 @@ import nodemailer from "nodemailer";
 import QRCode from "qrcode";
 import { audit, readingOrigin } from "./auth";
 import { db, transaction } from "./database";
-import { deliveryRows } from "./readers";
+import { deliveryRows, editableShipmentRow, shipmentRevision } from "./readers";
 import { activeRound, status, today } from "./rounds";
 
 type EmailState = "queued" | "sending" | "sent" | "failed" | "uncertain";
@@ -27,14 +27,14 @@ export function readingEmailAvailable() {
 
 export function readingEmailLists(round: number) {
   return db().prepare(`
-    SELECT l.id,l.name,l.email,l.token,r.email AS current_email,e.state,
+    SELECT l.id,l.name,l.email,l.token,l.shared_at,r.email AS current_email,e.state,
       (e.updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 minutes')) AS stalled
     FROM reading_lists l
     JOIN readers r ON r.id=l.reader_id
     LEFT JOIN reading_list_email e ON e.list_id=l.id
-    WHERE l.round_id=? ORDER BY l.name,l.id
+    WHERE l.round_id=? ORDER BY l.id DESC
   `).all(round) as {
-    id: number; name: string; email: string; token: string; current_email: string;
+    id: number; name: string; email: string; token: string; current_email: string; shared_at: string | null;
     state: EmailState | null; stalled: number | null;
   }[];
 }
@@ -49,7 +49,7 @@ function escapeHtml(value: string) {
 }
 
 export function readingEmailMessage(
-  name: string, round: { title: string; due: string; property_name: string }, url: string,
+  name: string, round: { title: string; due: string; property_name: string }, url: string, listId: number,
   images?: { logo: string; qr: string },
 ) {
   const deadline = round.due.split("-").reverse().join(".");
@@ -58,7 +58,7 @@ export function readingEmailMessage(
   const greeting = `Guten Tag ${name},`;
   const link = escapeHtml(url);
   return {
-    subject: `Zählerablesung für ${property.replace(/\s+/g, " ").trim()} bis ${deadline}`,
+    subject: `Zählerablesung für ${property.replace(/\s+/g, " ").trim()} bis ${deadline} · Liste ${listId}`,
     text: `Zählerablesung\n${property}\nAblesefrist ${deadline}\n\n${greeting}\n\n${instructions}\n\nAbleseliste öffnen: ${url}\n\nVielen Dank\nPetersen Immobilien Management`,
     html: `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
@@ -98,13 +98,19 @@ function openTokens(round: number) {
   return new Set(deliveryRows(round).filter((row) => status(row, day) === "Offen").map((row) => row.token));
 }
 
-export function queueReadingEmails(round: number) {
+export function queueReadingEmails(round: number, revision: string, target?: { id: number; token: string }) {
   if (!readingEmailAvailable()) throw new Error("SMTP oder die öffentliche HTTPS-Leseadresse fehlt.");
   if (!activeRound(round)) throw new Error("Ableserunde nicht gefunden.");
 
   return transaction((database) => {
-    const open = openTokens(round);
+    const day = today();
+    const rows = deliveryRows(round);
+    if (revision !== shipmentRevision(rows.filter((row) => editableShipmentRow(row, day)))) {
+      throw new Error("Der Versand wurde zwischenzeitlich geändert. Bitte prüfen Sie die Auswahl erneut.");
+    }
+    const open = new Set(rows.filter((row) => status(row, day) === "Offen").map((row) => row.token));
     const lists = readingEmailLists(round).filter((list) =>
+      (target ? list.id === target.id && list.token === target.token : !list.shared_at || list.state === "queued") &&
       open.has(list.token) && validReadingRecipient(list.email, list.current_email) &&
       (!list.state || list.state === "failed" || list.state === "queued"));
     const queue = database.prepare(`
@@ -158,7 +164,7 @@ export async function sendReadingEmails(round: number, actor: number) {
             const result = await transport.sendMail({
               from: { name: "PIMO Zählerablesung", address: smtp.user },
               to: { name: list.name, address: list.email },
-              ...readingEmailMessage(list.name, currentRound, url, images),
+              ...readingEmailMessage(list.name, currentRound, url, list.id, images),
               attachments: [
                 { filename: false, cid: images.logo, content: logo, contentType: "image/png", contentDisposition: "inline" },
                 { filename: false, cid: images.qr, content: qr, contentType: "image/png", contentDisposition: "inline" },
