@@ -56,7 +56,7 @@ export default async function ReadPage({
           <button>{t("Stand absenden", "Submit reading")}</button>
         </form>
         <details className="reader-problem" open={error === "reason" || undefined}>
-          <summary>{t("Zähler kann nicht abgelesen werden", "Report a problem")}</summary>
+          <summary>{t("Zählerstand kann nicht abgelesen werden", "Report a problem")}</summary>
           <form method="post" action="/api/submit">
             <input type="hidden" name="token" value={token} />
             <input type="hidden" name="lang" value={language} />

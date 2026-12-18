@@ -7,7 +7,7 @@ import { audit, readingOrigin } from "./auth";
 import { db, transaction } from "./database";
 import { deliveryRows, editableShipmentRow, shipmentRevision } from "./readers";
 import { activeRound, status, today } from "./rounds";
-import { defaultReadingEmailDraft, readingEmailLimits, readingEmailMessage, type ReadingEmailDraft } from "./reading-email-template";
+import { defaultReadingEmailDraft, readingEmailLimits, readingEmailMessage, refreshStandardReadingEmailDraft, type ReadingEmailDraft } from "./reading-email-template";
 
 type EmailState = "queued" | "sending" | "sent" | "failed" | "uncertain";
 const sendingRounds = new Set<number>();
@@ -36,9 +36,10 @@ export function readingEmailLists(round: number) {
     LEFT JOIN reading_list_email e ON e.list_id=l.id
     LEFT JOIN reading_list_email_drafts d ON d.list_id=l.id
     WHERE l.round_id=? ORDER BY l.id DESC
-  `).all(round).map(({ draft_json, ...list }) => ({
-    ...list, draft: draft_json ? JSON.parse(String(draft_json)) as ReadingEmailDraft : null,
-  })) as {
+  `).all(round).map(({ draft_json, ...list }) => {
+    const draft = draft_json ? JSON.parse(String(draft_json)) as ReadingEmailDraft : null;
+    return { ...list, draft: draft && (!list.state || list.state === "failed") ? refreshStandardReadingEmailDraft(draft) : draft };
+  }) as {
     id: number; reader_id: number; name: string; email: string; token: string; current_email: string; shared_at: string | null;
     state: EmailState | null; stalled: number | null;
     draft: ReadingEmailDraft | null; draft_revision: string | null;
@@ -134,7 +135,11 @@ export function queueReadingEmails(round: number, revision: string, target?: Dra
       ON CONFLICT(list_id) DO UPDATE SET state='queued',updated_at=excluded.updated_at
       WHERE reading_list_email.state='failed'
     `);
-    for (const list of lists) queue.run(list.id, new Date().toISOString());
+    const updateDraft = database.prepare("UPDATE reading_list_email_drafts SET content=? WHERE list_id=?");
+    for (const list of lists) {
+      if (list.draft && (!list.state || list.state === "failed")) updateDraft.run(JSON.stringify(list.draft), list.id);
+      queue.run(list.id, new Date().toISOString());
+    }
     return lists.length;
   });
 }

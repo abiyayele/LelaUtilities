@@ -3,13 +3,25 @@ export const readingEmailLimits = { subject: 200, greeting: 180, message: 2000, 
 export type ReadingEmailDraft = Record<keyof typeof readingEmailLimits, string>;
 export type ReadingEmailMeter = { number: string; type: string };
 type EmailRound = { title: string; due: string; property_name: string };
-const standardSignature = "Vielen Dank\nPetersen Immobilien Management";
+const previousStandardMessage = "bitte melden Sie die offenen Zählerstände über Ihre Ableseliste. Eine Anmeldung ist nicht erforderlich.";
+const previousStandardSignature = "Vielen Dank\nPetersen Immobilien Management";
+const standardMessage = "bitte melden Sie die offenen Zählerstände über Ihre Ableseliste. Eine Anmeldung ist nicht erforderlich.\n\nhiermit möchten wir Sie bitten eine Zählerablesung in dem o.g. Objekt durchzuführen. Die Frist entnehmen Sie der o.a. Liste der gewünschten Ablesungen.\n\nSie können zur Ablesung der Zähler die Werte direkt auf Ihrem Smartphone oder Tablet angeben und absenden.\n\nEs ist keine Registrierung oder Anmeldung notwendig - ein Internetbrowser und diese Email reichen völlig aus.\n\nHinweise:\n\n- Bitte beachten Sie, dass wir aufgrund der Vielzahl der Ablesungen, die Rückmeldung nur über diesen Weg akzeptieren können, bitte senden Sie uns keine Email oder Whatsapp mit den Zählerständen, sondern nur über diese Zählerablesung.\n\n- Sollte die Ablesung aus irgendeinem Grund nicht möglich sein, können Sie unter \"Zählerstand kann nicht abgelesen werden\" uns eine Text Nachricht hinterlassen.\n\n- Sollte sich eine Zählernummer geändert haben, so können Sie ebenfalls über \"Zählerstand kann nicht abgelesen werden\" den Zählerstand und die korrekte Zählernummer an uns übermitteln.\n\n- Bitte beachten Sie, dass Sie die Ablesung auch an jemand anderes delegieren können, in dem Sie den QR-Code oder den Link an einen Dritten Ableser weiterleiten.\n\nVielen Dank für Ihre Kooperation.";
+const standardSignature = "Vielen Dank\nPetersen Immobilien Management\n+49 40 328 909 808";
+
+// Refresh untouched standard fields in existing editable drafts; keep custom text.
+export function refreshStandardReadingEmailDraft(draft: ReadingEmailDraft): ReadingEmailDraft {
+  return {
+    ...draft,
+    message: draft.message === previousStandardMessage ? standardMessage : draft.message,
+    signature: draft.signature === previousStandardSignature ? standardSignature : draft.signature,
+  };
+}
 
 export function defaultReadingEmailDraft(name: string): ReadingEmailDraft {
   return {
     subject: "Zählerablesung für {Objekt} bis {Ablesefrist}",
     greeting: `Guten Tag ${name},`,
-    message: "bitte melden Sie die offenen Zählerstände über Ihre Ableseliste. Eine Anmeldung ist nicht erforderlich.",
+    message: standardMessage,
     note: "",
     signature: standardSignature,
   };
@@ -61,7 +73,7 @@ export function readingEmailMessage(
           ${meters.length ? `<thead><tr><th scope="col" width="40%" align="left" style="padding:9px 10px;overflow-wrap:anywhere;word-break:break-word">Zählernummer</th><th scope="col" width="30%" align="left" style="padding:9px 8px;overflow-wrap:anywhere;word-break:break-word">Zählerart</th><th scope="col" width="30%" align="right" style="padding:9px 10px;overflow-wrap:anywhere;word-break:break-word">Ablesefrist</th></tr></thead><tbody>${meterRows}</tbody>` : `<tr><th scope="row" align="left" style="padding:9px 13px">Ablesefrist</th><td align="right" style="padding:9px 13px;white-space:nowrap">${escapeHtml(deadline)}</td></tr>`}
         </table>
         <p style="margin:16px 0 4px">${lines(greeting)}</p>
-        <p style="margin:0 0 13px;color:#413c46">${lines(message)}</p>
+        <p style="margin:0 0 13px;color:#413c46">${lines(message).replace(/(^|<br>)Hinweise:(?=<br>|$)/g, "$1<strong>Hinweise:</strong>")}</p>
         ${note ? `<p style="margin:0 0 13px;color:#413c46">${lines(note)}</p>` : ""}
         <p style="margin:0 0 16px"><a href="${link}" style="display:inline-block;padding:9px 19px;background:#5b4574;color:#fff;text-decoration:none;font-weight:bold;border-radius:7px">Ableseliste öffnen</a></p>
         ${images ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#faf9fb;border:1px solid #ebe5ef;border-radius:9px">
@@ -70,7 +82,7 @@ export function readingEmailMessage(
             <td style="padding:8px 12px 8px 6px"><p style="margin:0 0 4px;font-size:15px"><strong>Mit einem anderen Gerät öffnen</strong></p><p style="margin:0;font-size:13px;color:#57515e">Scannen Sie den QR-Code mit Ihrer Kamera, um dieselbe Ableseliste zu öffnen.</p></td>
           </tr>
         </table>` : ""}
-        <p style="margin:16px 0 0;font-size:14px;color:#413c46">${signature === standardSignature ? "Vielen Dank<br><strong>Petersen Immobilien Management</strong>" : lines(signature)}</p>
+        <p style="margin:16px 0 0;font-size:14px;color:#413c46">${signature === standardSignature ? "Vielen Dank<br><strong>Petersen Immobilien Management<br>+49 40 328 909 808</strong>" : signature === previousStandardSignature ? "Vielen Dank<br><strong>Petersen Immobilien Management</strong>" : lines(signature)}</p>
       </td></tr>
     </table>
   </td></tr>
